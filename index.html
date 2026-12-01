@@ -66,17 +66,25 @@ input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2
 }
 @media(min-width:1000px){.qbox{flex:1 1 260px;max-width:420px}#qInput{font-size:14px;padding:8px 34px 8px 12px}}
 mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
-/* PC 가로 배치: 1) 입력칸(좌) -> 2) 달력(우상단) -> 3) 월100만원 생활비 잔액(달력 아래 좌) -> 4) 항목별 지출 & 고정지출 */
+/* 칸(카드) 자유 이동 컨트롤 */
+.card-mv{display:inline-flex;align-items:center;gap:3px;margin-left:auto;flex-shrink:0}
+.card-mv button{width:auto;padding:2px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--sub);cursor:pointer;font-size:11.5px;line-height:1.2}
+.card-mv button:hover{border-color:var(--acc);color:var(--acc)}
+.card-mv .drag-h{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;padding:2px 6px;border-radius:6px;color:var(--sub);font-size:15px;line-height:1}
+.card-mv .drag-h:hover{color:var(--acc);background:var(--soft)}
+.card-mv .drag-h:active{cursor:grabbing;background:var(--soft);color:var(--acc)}
+.card.dragging-card{opacity:.72;border:2px dashed var(--acc)!important;box-shadow:0 8px 24px rgba(2,132,199,.22)}
+.card.moved-flash{border-color:var(--acc)!important;box-shadow:0 0 0 3px rgba(2,132,199,.22)}
+/* PC 가로 배치 — 고정 행을 없애어 칸 이동 시 PC/모바일 모두 즉시 위치 반영! */
 @media(min-width:1000px){
- main{max-width:1420px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:stretch;padding:20px}
+ main{max-width:1420px;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-flow:row;gap:14px;align-items:start;padding:20px}
  main>h1,#msg{grid-column:1/-1;margin-bottom:0}
  .card{margin:0}
- #inCard{grid-column:1;grid-row:3/span 2;align-self:start}
- #calCard{grid-column:2/5;grid-row:3}
- #budgetCard{grid-column:2/4;grid-row:4}
- #catCard{grid-column:4/5;grid-row:4}
- #fixCard{grid-column:1/3}
- #recentSumCard{grid-column:3/5}
+ #calCard{grid-column:span 3}
+ #budgetCard{grid-column:span 2}
+ #catCard{grid-column:span 2}
+ #fixCard{grid-column:span 2}
+ #recentSumCard{grid-column:span 2}
  #listCard{grid-column:1/-1}
  #items{display:grid;grid-template-columns:repeat(3,1fr);column-gap:24px}
 }
@@ -108,7 +116,7 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 <div id="msg">불러오는 중…</div>
 
 <!-- 1) 제일 위: 입력칸 -->
-<div class="card" id="inCard">
+<div class="card" id="inCard" data-cid="inCard">
   <h2><span id="inTitle">➕ 생활비 지출 입력</span></h2>
   <div class="g"><input id="fDate" type="date"><input id="fAmt" inputmode="decimal" placeholder="금액 (12000, 2.5만)"></div>
   <input id="fMemo" placeholder="내용 (예: 지유 이유식, 마트 장보기)" style="margin-bottom:8px">
@@ -121,17 +129,17 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 </div>
 
 <!-- 2) 그 다음: 달력 -->
-<div class="card" id="calCard">
+<div class="card" id="calCard" data-cid="calCard">
   <h2><span>📅 이번 달 생활비 달력 <small style="font-weight:400">(날짜 클릭 시 상세 내역)</small></span></h2>
   <div id="cal"></div>
   <div id="calDet" style="margin-top:8px"></div>
 </div>
 
 <!-- 3) 그 다음: 월 100만원 생활비 잔액 현황 -->
-<div class="card budget-card" id="budgetCard">
+<div class="card budget-card" id="budgetCard" data-cid="budgetCard">
   <h2>
     <span id="budgetHeadTxt">💧 이번 달 남은 생활비 (월 100만원)</span>
-    <button type="button" class="sky-btn" id="btnBudgetToggle" style="padding:2px 8px;font-size:12px">예산 변경</button>
+    <span class="h2-right" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="sky-btn" id="btnBudgetToggle" style="padding:2px 8px;font-size:12px">예산 변경</button></span>
   </h2>
   <div class="big sky" id="lLeft">1,000,000원</div>
   <div id="dailyHint"></div>
@@ -145,28 +153,28 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 </div>
 
 <!-- 4) 항목별 지출 -->
-<div class="card" id="catCard">
+<div class="card" id="catCard" data-cid="catCard">
   <h2><span>🧾 항목별 생활비 지출</span></h2>
   <div id="lRows"></div>
 </div>
 
 <!-- 5) 매달 고정 생활비 지출 -->
-<div class="card fxE" id="fixCard">
+<div class="card fxE" id="fixCard" data-cid="fixCard">
   <h2><span>📌 매달 고정 생활비 지출</span></h2>
   <div class="big sky" id="fixExpSum">0원</div>
   <div id="fixExpRows"></div>
 </div>
 
 <!-- 6) 최근 지출 빠른 확인 -->
-<div class="card" id="recentSumCard">
+<div class="card" id="recentSumCard" data-cid="recentSumCard">
   <h2><span>🛒 최근 지출 요약 (최근 6건)</span></h2>
   <div id="expRows"></div>
 </div>
 
 <!-- 7) 이번 달 전체 생활비 내역 + 검색 -->
-<div class="card" id="listCard">
+<div class="card" id="listCard" data-cid="listCard">
   <div class="list-head">
-    <h2><span>📋 이번 달 생활비 내역 <small id="qStat" style="font-weight:400;color:var(--sub);margin-left:6px"></small></span></h2>
+    <h2 style="width:100%"><span>📋 이번 달 생활비 내역 <small id="qStat" style="font-weight:400;color:var(--sub);margin-left:6px"></small></span></h2>
     <div class="qbox">
       <input id="qInput" type="text" placeholder="🔍 내역 검색 (단어·항목·날짜·금액)" autocomplete="off">
       <button id="qClear" type="button" title="검색어 지우기" style="display:none">✕</button>
@@ -840,7 +848,98 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261201_liv_v2";
+const APP_VER="20261201_liv_v3";
+/* ---- 항목 칸(카드) 자유 이동 (▲ / ▼ 버튼 + 마우스·터치 드래그 ⠿ + PC·모바일 동기화) ---- */
+let layoutDoc={}, _draggingCard=false;
+const CARD_LS_KEY="agy_liv_card_order_v1";
+function getMainCards(){return [...document.querySelectorAll("main > .card[data-cid]")]}
+function applyCardOrder(orderArr){
+ if(_draggingCard||!Array.isArray(orderArr)||!orderArr.length) return;
+ const mainEl=document.querySelector("main"), cards=getMainCards(), byId=new Map(cards.map(c=>[c.dataset.cid,c]));
+ const curIds=cards.map(c=>c.dataset.cid);
+ const nextIds=[];
+ orderArr.forEach(id=>{if(byId.has(id)&&!nextIds.includes(id))nextIds.push(id)});
+ curIds.forEach(id=>{if(!nextIds.includes(id))nextIds.push(id)});
+ if(nextIds.join("|")===curIds.join("|")) return;
+ nextIds.forEach(id=>mainEl.appendChild(byId.get(id)));
+}
+async function persistCardOrder(){
+ const ids=getMainCards().map(c=>c.dataset.cid);
+ try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(ids))}catch(e){}
+ layoutDoc=Object.assign({},layoutDoc,{livCards:ids,uts:Date.now()});
+ if(setCol){try{await setCol.doc("layout").set(layoutDoc)}catch(e){}}
+}
+function flashMoved(card){
+ card.classList.add("moved-flash");
+ setTimeout(()=>card.classList.remove("moved-flash"),650);
+}
+function initCardReorder(){
+ try{const saved=JSON.parse(localStorage.getItem(CARD_LS_KEY)||"null");if(saved)applyCardOrder(saved)}catch(e){}
+ getMainCards().forEach(card=>{
+  const h2=card.querySelector("h2");
+  if(!h2||h2.querySelector(".card-mv"))return;
+  const mv=document.createElement("span");
+  mv.className="card-mv";
+  mv.innerHTML="<span class='drag-h' title='길게 누르거나 드래그하여 칸 이동'>⠿</span><button type='button' class='cmv-u' title='칸 위로 이동'>▲</button><button type='button' class='cmv-d' title='칸 아래로 이동'>▼</button>";
+  const rightWrap=h2.querySelector(".h2-right");
+  if(rightWrap) rightWrap.appendChild(mv); else h2.appendChild(mv);
+  mv.querySelector(".cmv-u").onclick=e=>{
+   e.preventDefault();e.stopPropagation();
+   const list=getMainCards(), i=list.indexOf(card);
+   if(i<=0)return;
+   list[i-1].before(card);
+   flashMoved(card);card.scrollIntoView({behavior:"smooth",block:"nearest"});
+   persistCardOrder();$("msg").textContent="📐 칸을 위로 이동했어요 ✓";
+  };
+  mv.querySelector(".cmv-d").onclick=e=>{
+   e.preventDefault();e.stopPropagation();
+   const list=getMainCards(), i=list.indexOf(card);
+   if(i<0||i>=list.length-1)return;
+   list[i+1].after(card);
+   flashMoved(card);card.scrollIntoView({behavior:"smooth",block:"nearest"});
+   persistCardOrder();$("msg").textContent="📐 칸을 아래로 이동했어요 ✓";
+  };
+  const dh=mv.querySelector(".drag-h");
+  let lastSwap=0;
+  dh.addEventListener("pointerdown",e=>{
+   e.preventDefault();e.stopPropagation();
+   _draggingCard=true;
+   let moved=false;
+   card.classList.add("dragging-card");
+   try{dh.setPointerCapture(e.pointerId)}catch(_){}
+   const onMove=ev=>{
+    if(!_draggingCard)return;
+    ev.preventDefault();
+    if(ev.clientY<75) window.scrollBy(0,-14);
+    else if(ev.clientY>window.innerHeight-75) window.scrollBy(0,14);
+    const now=Date.now();
+    if(now-lastSwap<95)return;
+    const hit=document.elementsFromPoint(ev.clientX,ev.clientY).map(el=>el.closest&&el.closest("main > .card[data-cid]")).find(c=>c&&c!==card);
+    if(!hit)return;
+    const list=getMainCards(), iDrag=list.indexOf(card), iHit=list.indexOf(hit);
+    if(iDrag<0||iHit<0)return;
+    const rc=hit.getBoundingClientRect(), myRc=card.getBoundingClientRect();
+    const sameRow=window.innerWidth>=1000&&Math.abs(rc.top-myRc.top)<60;
+    const ratio=sameRow?(ev.clientX-rc.left)/Math.max(rc.width,1):(ev.clientY-rc.top)/Math.max(rc.height,1);
+    if(iDrag<iHit&&ratio>0.32){hit.after(card);moved=true;lastSwap=now}
+    else if(iDrag>iHit&&ratio<0.68){hit.before(card);moved=true;lastSwap=now}
+   };
+   const onUp=ev=>{
+    if(!_draggingCard)return;
+    _draggingCard=false;
+    card.classList.remove("dragging-card");
+    dh.removeEventListener("pointermove",onMove);
+    dh.removeEventListener("pointerup",onUp);
+    dh.removeEventListener("pointercancel",onUp);
+    if(moved){flashMoved(card);persistCardOrder();$("msg").textContent="📐 칸 위치를 저장했어요 ✓"}
+   };
+   dh.addEventListener("pointermove",onMove);
+   dh.addEventListener("pointerup",onUp);
+   dh.addEventListener("pointercancel",onUp);
+  });
+ });
+}
+initCardReorder();
 async function checkRemoteUiUpdate(){
  if(location.hostname==="127.0.0.1"||location.hostname==="localhost") return false;
  try{
@@ -887,6 +986,8 @@ $("gSync").onclick=async()=>{
   setCol=db.collection("settings");
   setCol.onSnapshot(snap=>{
    const docs=snap.docs||[];
+   const ly=docs.find(x=>x.id==="layout");
+   if(ly&&ly.data()){layoutDoc=ly.data();if(Array.isArray(layoutDoc.livCards)){applyCardOrder(layoutDoc.livCards);try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(layoutDoc.livCards))}catch(e){}}}
    const ac=docs.find(x=>x.id==="accounts");
    if(ac&&Array.isArray(ac.data().list)&&ac.data().list.length) acctList=ac.data().list;
    fillAcctSelect();
