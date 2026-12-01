@@ -508,22 +508,28 @@ let catDoc={};
 const ord=(l,o)=>o&&o.length?l.slice().sort((a,b)=>(o.indexOf(a)+1||999)-(o.indexOf(b)+1||999)):l;
 let allFixList=[], fixList=[], fixLoaded=false, rowsLoaded=false, syncing=false;
 const ymd=d=>{const x=new Date(d);x.setMinutes(x.getMinutes()-x.getTimezoneOffset());return x.toISOString().slice(0,10)};
+const monthEndOf=ym=>{const [y,m]=ym.split("-").map(Number);return ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0")};
 
 async function syncFixed(){
  if(syncing||!fixLoaded||!rowsLoaded||!col)return;syncing=true;let n=0;
  try{
-  const have=new Set(rows.map(r=>r.id)), end=new Date(today()+"T12:00:00");
+  const have=new Set(rows.map(r=>r.id)), skipped=new Set(catDoc.fxSkip||[]), td=today(), curYmEnd=monthEndOf(td.slice(0,7));
   for(const f of fixList){
    if(!isLivFix(f))continue;
-   let d=new Date(f.start+"T12:00:00");const lim=new Date(end);lim.setDate(lim.getDate()-62);if(d<lim)d=lim;
+   const isMonExp=(f.freq==="m");
+   const endDs=isMonExp?curYmEnd:td;
+   const startDs=isMonExp?((f.start||td).slice(0,7)+"-01"):(f.start||td);
+   const end=new Date(endDs+"T12:00:00");
+   let d=new Date(startDs+"T12:00:00");const lim=new Date(td+"T12:00:00");lim.setDate(lim.getDate()-62);if(d<lim)d=lim;
    for(;d<=end;d.setDate(d.getDate()+1)){
     const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
     if(f.freq==="m"&&d.getDate()!==Math.min(f.day,last))continue;
-    const ds=ymd(d), id="fx_"+f.id+"_"+ds;if(have.has(id))continue;
+    const ds=ymd(d), id="fx_"+f.id+"_"+ds;
+    if(have.has(id)||skipped.has(id))continue;
     await col.doc(id).set({date:ds,memo:f.memo,amount:-Math.abs(f.amount),cat:f.cat,ts:Date.now(),uts:Date.now(),fixed:f.id});have.add(id);n++;
    }
   }
-  if(n)$("msg").textContent="📌 고정 지출 "+n+"건을 자동으로 입력했어요";
+  if(n)$("msg").textContent="📌 고정 지출 "+n+"건을 이번 달 내역에 자동 반영했어요 ✓";
  }catch(e){$("msg").textContent="고정 지출 자동 입력 실패: "+e.message}
  syncing=false;
 }
@@ -610,6 +616,9 @@ $("fMemo").oninput=guess;fillCats();fillAcctSelect();
 
 async function syncEditedFixedRows(updated){
  const td=today(), ym=td.slice(0,7);
+ const isMonExp=(updated.freq==="m");
+ const maxDs=isMonExp?monthEndOf(ym):td;
+ const minDs=isMonExp?((updated.start||td).slice(0,7)+"-01"):(updated.start||td);
  const targets=rows.filter(r=>(r.fixed===updated.id||String(r.id).startsWith("fx_"+updated.id+"_"))&&r.date&&r.date.slice(0,7)>=ym);
  for(const r of targets){
   const rYm=r.date.slice(0,7);
@@ -617,10 +626,10 @@ async function syncEditedFixedRows(updated){
   const lastD=new Date(ry,rm,0).getDate();
   if(updated.freq==="m"){
    const targetDs=rYm+"-"+String(Math.min(updated.day,lastD)).padStart(2,"0");
-   if(r.date!==targetDs||targetDs<updated.start||targetDs>td) await col.doc(r.id).delete();
+   if(r.date!==targetDs||targetDs<minDs||targetDs>maxDs) await col.doc(r.id).delete();
    else await col.doc(r.id).set({date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id});
   }else{
-   if(r.date<updated.start||r.date>td) await col.doc(r.id).delete();
+   if(r.date<minDs||r.date>maxDs) await col.doc(r.id).delete();
    else await col.doc(r.id).set({date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id});
   }
  }
@@ -750,7 +759,18 @@ function hl(raw,terms){
  return s.split(new RegExp("("+pat+")","gi")).map((p,i)=>i%2===1?"<mark class='hl'>"+esc(p)+"</mark>":esc(p)).join("");
 }
 function bindDel(root){
- root.querySelectorAll(".x").forEach(b=>b.onclick=async()=>{if(!confirmDel(b,"✕"))return;if(b.dataset.id===editId)endEdit();try{await col.doc(b.dataset.id).delete()}catch(e){$("msg").textContent="삭제 실패"}});
+ root.querySelectorAll(".x").forEach(b=>b.onclick=async()=>{
+  if(!confirmDel(b,"✕"))return;
+  const did=b.dataset.id;
+  if(did===editId)endEdit();
+  try{
+   if(String(did).startsWith("fx_")&&setCol){
+    const sk=Array.from(new Set((catDoc.fxSkip||[]).concat([did]))).slice(-200);
+    await saveCats({fxSkip:sk});
+   }
+   await col.doc(did).delete();
+  }catch(e){$("msg").textContent="삭제 실패"}
+ });
 }
 function renderList(){
  const qRaw=($("qInput")?$("qInput").value:"").trim();
@@ -820,7 +840,7 @@ function render(){
 
  {const y=cur.getFullYear(),mo=cur.getMonth(),nd=new Date(y,mo+1,0).getDate(),day={};
   const k=n=>key+"-"+String(n).padStart(2,"0"), sh=v=>v>=1e4?(Math.round(v/1e3)/10)+"만":v.toLocaleString("ko-KR");
-  rs.forEach(r=>{const o=day[r.date]=day[r.date]||{e:0,fe:0};o.e+=Math.abs(r.amount)});
+  rs.forEach(r=>{const o=day[r.date]=day[r.date]||{e:0,fe:0};if(r.fixed&&r.date>td)o.fe+=Math.abs(r.amount);else o.e+=Math.abs(r.amount)});
   const have=new Set(rows.map(r=>r.id));
   fixList.forEach(f=>{if(!isLivFix(f))return;for(let n=1;n<=nd;n++){const ds=k(n);if(ds<=td||ds<f.start)continue;if(f.freq==="m"&&n!==Math.min(f.day,nd))continue;if(have.has("fx_"+f.id+"_"+ds))continue;
    const o=day[ds]=day[ds]||{e:0,fe:0};o.fe+=Math.abs(f.amount)}});
@@ -848,7 +868,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261201_liv_v3";
+const APP_VER="20261201_liv_v4";
 /* ---- 항목 칸(카드) 자유 이동 (▲ / ▼ 버튼 + 마우스·터치 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false;
 const CARD_LS_KEY="agy_liv_card_order_v1";
