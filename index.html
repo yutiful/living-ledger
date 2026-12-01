@@ -868,7 +868,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261201_liv_v4";
+const APP_VER="20261202_liv_v5";
 /* ---- 항목 칸(카드) 자유 이동 (▲ / ▼ 버튼 + 마우스·터치 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false;
 const CARD_LS_KEY="agy_liv_card_order_v1";
@@ -1009,7 +1009,7 @@ $("gSync").onclick=async()=>{
    const ly=docs.find(x=>x.id==="layout");
    if(ly&&ly.data()){layoutDoc=ly.data();if(Array.isArray(layoutDoc.livCards)){applyCardOrder(layoutDoc.livCards);try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(layoutDoc.livCards))}catch(e){}}}
    const ac=docs.find(x=>x.id==="accounts");
-   if(ac&&Array.isArray(ac.data().list)&&ac.data().list.length) acctList=ac.data().list;
+   if(ac&&Array.isArray(ac.data().list)) acctList=ac.data().list;
    fillAcctSelect();
    const bd=docs.find(x=>x.id==="budget");
    customBudget=(bd&&Number(bd.data().amount)>0)?Number(bd.data().amount):0;
