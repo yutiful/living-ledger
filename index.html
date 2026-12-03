@@ -240,7 +240,7 @@ const BASE_LIV=["식비","영양제","생필품","기타"];
 const SEP=["사업비","기타지출"];
 const DEFAULT_ACCTS=[
  {id:"toss",name:"토스뱅크",icon:"💙"},
- {id:"kakao_emg",name:"카카오뱅크 비상금",icon:"💛"}
+ {id:"kakao_emg",name:"카카오뱅크",icon:"💛"}
 ];
 let LIV=BASE_LIV.slice(), customExp=[], acctList=DEFAULT_ACCTS.slice(), customBudget=0, setCol=null;
 const ALIAS={"지유 식비":"식비","필요물품":"생필품"};
@@ -304,10 +304,14 @@ function b64ToU8(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.l
 
 function createCloudGistDb(pair){
  const mem={ledger:{},settings:{}}, tombs=new Set(), subs={ledger:new Set(),settings:new Set()};
- let loaded=false, loadPromise=null, keyPromise=null, writeChain=Promise.resolve();
+ let loaded=false, loadPromise=null, keyPromise=null, writeChain=Promise.resolve(), writing=false;
  const clone=x=>JSON.parse(JSON.stringify(x));
  const snapFor=name=>({docs:Object.entries(mem[name]).map(([id,data])=>({id,data:()=>clone(data)}))});
  const emit=name=>{const sn=snapFor(name);subs[name].forEach(fn=>{try{fn(sn)}catch(e){console.error(e)}})};
+ const notifyCrossTab=()=>{
+  try{if(typeof BroadcastChannel!=="undefined"){const bc=new BroadcastChannel("agy_ledger_sync_v1");bc.postMessage({ts:Date.now(),src:"living"});bc.close()}}catch(e){}
+  try{localStorage.setItem("agy_ledger_sync_ping",String(Date.now())+":living")}catch(e){}
+ };
  const getKey=()=>{
   if(!keyPromise) keyPromise=crypto.subtle.importKey("raw",b64ToU8(pair.k),{name:"AES-GCM"},false,["encrypt","decrypt"]);
   return keyPromise;
@@ -326,14 +330,15 @@ function createCloudGistDb(pair){
   return "v1."+u8ToB64(iv)+"."+u8ToB64(ct);
  };
  const fetchRemote=async()=>{
-  const r=await fetch("https://api.github.com/gists/"+pair.g,{cache:"no-store",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json"}});
+  const r=await fetch("https://api.github.com/gists/"+pair.g+"?_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json"}});
   if(!r.ok) throw new Error("클라우드 응답 HTTP "+r.status);
   const j=await r.json();
   const f=(j.files||{})["vault.enc"];
   if(!f) return {ledger:{},settings:{},tombstones:[]};
   let raw=f.content||"";
   if(f.truncated&&f.raw_url){
-   const rr=await fetch(f.raw_url,{cache:"no-store",headers:{Authorization:"Bearer "+pair.t}});
+   const sep=f.raw_url.includes("?")?"&":"?";
+   const rr=await fetch(f.raw_url+sep+"_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+pair.t}});
    if(rr.ok) raw=await rr.text();
   }
   return await decVault(raw);
@@ -353,42 +358,57 @@ function createCloudGistDb(pair){
   return loadPromise;
  };
  const mergeAndPush=async()=>{
-  const rem=await fetchRemote().catch(()=>({ledger:{},settings:{},tombstones:[]}));
-  const allTombs=new Set([...(rem.tombstones||[]),...tombs]);
-  const mLed={};
-  Object.entries(rem.ledger||{}).forEach(([id,rv])=>{if(!allTombs.has(id)&&rv&&typeof rv==="object")mLed[id]=clone(rv)});
-  Object.entries(mem.ledger).forEach(([id,lv])=>{
-   if(allTombs.has(id)){delete mLed[id];return}
-   const rv=mLed[id];
-   const lts=Number(lv.uts||lv.ts||0), rts=rv?Number(rv.uts||rv.ts||0):-1;
-   if(!rv||lts>=rts) mLed[id]=clone(lv);
-  });
-  const mSet={};
-  Object.entries(rem.settings||{}).forEach(([id,rv])=>{if(rv&&typeof rv==="object")mSet[id]=clone(rv)});
-  Object.entries(mem.settings).forEach(([id,lv])=>{
-   if(!lv||typeof lv!=="object")return;
-   const rv=mSet[id];
-   const lts=Number(lv.uts||0), rts=rv?Number(rv.uts||0):-1;
-   if(!rv||lts>=rts) mSet[id]=clone(lv);
-  });
-  const nextVault={ledger:mLed,settings:mSet,tombstones:[...allTombs].slice(-500),updated_at:Date.now()/1000};
-  const enc=await encVault(nextVault);
-  const pr=await fetch("https://api.github.com/gists/"+pair.g,{method:"PATCH",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({files:{"vault.enc":{content:enc}}})});
-  if(!pr.ok) throw new Error("클라우드 저장 HTTP "+pr.status);
-  applyVault(nextVault);
-  emit("settings");emit("ledger");
+  writing=true;
+  try{
+   const rem=await fetchRemote().catch(()=>({ledger:{},settings:{},tombstones:[]}));
+   const allTombs=new Set([...(rem.tombstones||[]),...tombs]);
+   const mLed={};
+   Object.entries(rem.ledger||{}).forEach(([id,rv])=>{if(!allTombs.has(id)&&rv&&typeof rv==="object")mLed[id]=clone(rv)});
+   Object.entries(mem.ledger).forEach(([id,lv])=>{
+    if(allTombs.has(id)){delete mLed[id];return}
+    const rv=mLed[id];
+    const lts=Number(lv.uts||lv.ts||0), rts=rv?Number(rv.uts||rv.ts||0):-1;
+    if(!rv||lts>=rts) mLed[id]=clone(lv);
+   });
+   const mSet={};
+   Object.entries(rem.settings||{}).forEach(([id,rv])=>{if(rv&&typeof rv==="object")mSet[id]=clone(rv)});
+   Object.entries(mem.settings).forEach(([id,lv])=>{
+    if(!lv||typeof lv!=="object")return;
+    const rv=mSet[id];
+    const lts=Number(lv.uts||0), rts=rv?Number(rv.uts||0):-1;
+    if(!rv||lts>=rts) mSet[id]=clone(lv);
+   });
+   const nextVault={ledger:mLed,settings:mSet,tombstones:[...allTombs].slice(-500),updated_at:Date.now()/1000};
+   const enc=await encVault(nextVault);
+   const pr=await fetch("https://api.github.com/gists/"+pair.g,{method:"PATCH",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({files:{"vault.enc":{content:enc}}})});
+   if(!pr.ok) throw new Error("클라우드 저장 HTTP "+pr.status);
+   applyVault(nextVault);
+   emit("settings");emit("ledger");
+   notifyCrossTab();
+  }finally{
+   writing=false;
+  }
  };
  const queueWrite=()=>{
   writeChain=writeChain.then(()=>mergeAndPush());
   return writeChain;
  };
  const pullNow=async()=>{
+  if(writing) return;
   const v=await fetchRemote();
   applyVault(v);
   emit("settings");emit("ledger");
  };
- document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&loaded)pullNow().catch(()=>{})});
- window.addEventListener("focus",()=>{if(loaded)pullNow().catch(()=>{})});
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&loaded&&!writing)pullNow().catch(()=>{})});
+ window.addEventListener("focus",()=>{if(loaded&&!writing)pullNow().catch(()=>{})});
+ setInterval(()=>{if(document.visibilityState==="visible"&&loaded&&!writing)pullNow().catch(()=>{})},15000);
+ try{
+  if(typeof BroadcastChannel!=="undefined"){
+   const bc=new BroadcastChannel("agy_ledger_sync_v1");
+   bc.onmessage=()=>{if(loaded&&!writing)pullNow().catch(()=>{})};
+  }
+ }catch(e){}
+ window.addEventListener("storage",e=>{if(e.key==="agy_ledger_sync_ping"&&loaded&&!writing)pullNow().catch(()=>{})});
  const collection=name=>({
   onSnapshot(cb,errCb){
    subs[name].add(cb);
@@ -422,36 +442,50 @@ function createCloudGistDb(pair){
 
 function createLocalDb(){
  const mem={ledger:{},settings:{}}, subs={ledger:new Set(),settings:new Set()};
- let loaded=false, loadPromise=null, bootHtmlMtime=0, lastUpdatedAt=0;
+ let loaded=false, loadPromise=null, bootHtmlMtime=0, lastUpdatedAt=0, lastSettingsSig="";
  const clone=x=>JSON.parse(JSON.stringify(x));
  const snapFor=name=>({docs:Object.entries(mem[name]).map(([id,data])=>({id,data:()=>clone(data)}))});
  const emit=name=>{const sn=snapFor(name);subs[name].forEach(fn=>{try{fn(sn)}catch(e){console.error(e)}})};
+ const notifyCrossTab=()=>{
+  try{if(typeof BroadcastChannel!=="undefined"){const bc=new BroadcastChannel("agy_ledger_sync_v1");bc.postMessage({ts:Date.now(),src:"living"});bc.close()}}catch(e){}
+  try{localStorage.setItem("agy_ledger_sync_ping",String(Date.now())+":living")}catch(e){}
+ };
  const applyState=st=>{
   if(st&&st.html_mtime){if(!bootHtmlMtime)bootHtmlMtime=st.html_mtime;else if(st.html_mtime>bootHtmlMtime+0.5){location.reload();return}}
   if(st&&st.updated_at) lastUpdatedAt=st.updated_at;
+  lastSettingsSig=JSON.stringify((st&&st.settings)||{});
   mem.ledger={}; (st.ledger||[]).forEach(r=>{if(r&&r.id){const c=clone(r);delete c.id;mem.ledger[r.id]=c}});
   mem.settings={}; Object.entries(st.settings||{}).forEach(([k,v])=>{if(v&&typeof v==="object")mem.settings[k]=clone(v)});
   loaded=true;
  };
  const checkState=()=>{
-  fetch("/api/living-ledger/state").then(r=>r.ok?r.json():null).then(st=>{
+  fetch("/api/living-ledger/state?_t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(st=>{
    if(!st)return;
    if(bootHtmlMtime&&st.html_mtime&&st.html_mtime>bootHtmlMtime+0.5){location.reload();return}
-   if(loaded&&st.updated_at&&Math.abs(st.updated_at-lastUpdatedAt)>0.001){applyState(st);emit("settings");emit("ledger")}
+   const sig=JSON.stringify(st.settings||{});
+   if(loaded&&(Math.abs((st.updated_at||0)-lastUpdatedAt)>0.001||sig!==lastSettingsSig)){applyState(st);emit("settings");emit("ledger")}
   }).catch(()=>{});
  };
  window.addEventListener("focus",checkState);
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkState()});
  setInterval(()=>{if(document.visibilityState==="visible"&&loaded)checkState()},4000);
+ try{
+  if(typeof BroadcastChannel!=="undefined"){
+   const bc=new BroadcastChannel("agy_ledger_sync_v1");
+   bc.onmessage=()=>{if(loaded)checkState()};
+  }
+ }catch(e){}
+ window.addEventListener("storage",e=>{if(e.key==="agy_ledger_sync_ping"&&loaded)checkState()});
  const ensureLoaded=()=>{
   if(loaded) return Promise.resolve();
-  if(!loadPromise) loadPromise=fetch("/api/living-ledger/state").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(st=>{applyState(st)}).catch(e=>{loadPromise=null;throw e});
+  if(!loadPromise) loadPromise=fetch("/api/living-ledger/state?_t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(st=>{applyState(st)}).catch(e=>{loadPromise=null;throw e});
   return loadPromise;
  };
  const writeOps=async ops=>{
   const r=await fetch("/api/living-ledger/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
+  notifyCrossTab();
  };
  const collection=name=>({
   onSnapshot(cb,errCb){
@@ -1073,7 +1107,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261203_liv_v12";
+const APP_VER="20261204_liv_v13";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
@@ -1316,7 +1350,7 @@ $("gSync").onclick=async()=>{
     if(Array.isArray(layoutDoc.livHiddenCards)){applyHiddenCards(layoutDoc.livHiddenCards);try{localStorage.setItem(CARD_HIDE_LS_KEY,JSON.stringify(layoutDoc.livHiddenCards))}catch(e){}}
    }
    const ac=docs.find(x=>x.id==="accounts");
-   if(ac&&Array.isArray(ac.data().list)) acctList=ac.data().list;
+   if(ac&&Array.isArray(ac.data().list)) acctList=ac.data().list.map(x=>Object.assign({},x));
    fillAcctSelect();
    const bd=docs.find(x=>x.id==="budget");
    customBudget=(bd&&Number(bd.data().amount)>0)?Number(bd.data().amount):0;
