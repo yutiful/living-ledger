@@ -75,6 +75,17 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 .card-mv .drag-h:active{cursor:grabbing;background:var(--soft);color:var(--acc)}
 .card.dragging-card{opacity:.72;border:2px dashed var(--acc)!important;box-shadow:0 8px 24px rgba(2,132,199,.22)}
 .card.moved-flash{border-color:var(--acc)!important;box-shadow:0 0 0 3px rgba(2,132,199,.22)}
+.card.card-hidden{display:none!important}
+.card-mv button.cmv-h{color:var(--sub)}
+.card-mv button.cmv-h:hover{border-color:var(--red);color:var(--red)}
+#gCols.has-hidden{border-color:var(--acc);color:var(--acc);font-weight:700;background:var(--soft)}
+#hiddenQuickBar{grid-column:1/-1;display:none;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;margin-bottom:10px;background:var(--card);border:1px dashed var(--acc);border-radius:12px;font-size:13px}
+#hiddenPanel{grid-column:1/-1;border:1px solid var(--acc);background:var(--card)}
+.hp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.hp-chip{width:auto;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.hp-chip.is-hidden{border-style:dashed;border-color:var(--acc);color:var(--acc);background:var(--soft)}
+.hp-chip.is-shown:hover{border-color:var(--red);color:var(--red)}
+.hp-chip.is-hidden:hover{background:var(--acc);color:#fff}
 .cum-row{border-radius:8px;padding:5px 6px}
 .cum-row:hover{background:var(--soft)}
 .cum-row.cur-m{background:var(--soft);font-weight:600}
@@ -87,6 +98,7 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 @media(min-width:1000px){
  main{max-width:1420px;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-flow:row;gap:14px;align-items:start;padding:20px}
  main>h1,#msg{grid-column:1/-1;margin-bottom:0}
+ #hiddenQuickBar,#hiddenPanel{grid-column:1/-1;margin-bottom:0}
  .card{margin:0}
  #calCard{grid-column:span 3}
  #budgetCard{grid-column:span 2}
@@ -119,10 +131,16 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
     <span class="sync-pill" title="지현 가계부와 실시간 양방향 자동 연동 중">🔗 지현 가계부 자동연동</span>
     <button type="button" id="gLock" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">🔒</button>
     <button type="button" id="gSync" title="동기화 새로고침" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">🔄</button>
+    <button type="button" id="gCols" title="칸 숨김 · 다시 보이기" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">👁 칸 관리</button>
   </span>
   <span class="mon"><button type="button" id="prev">‹</button><span id="mlabel"></span><button type="button" id="next">›</button></span>
 </h1>
 <div id="msg">불러오는 중…</div>
+<div id="hiddenQuickBar"></div>
+<div class="card" id="hiddenPanel" style="display:none">
+  <h2><span>👁 칸 숨김 · 다시 보이기 <small style="font-weight:400">(숨겨도 데이터와 계산은 그대로 유지돼요)</small></span><span style="display:inline-flex;gap:6px"><button type="button" class="sky-btn" id="btnShowAllCards" style="display:none">모두 보이기</button><button type="button" class="sky-btn" id="btnCloseHiddenPanel">닫기</button></span></h2>
+  <div id="hiddenPanelBody"></div>
+</div>
 
 <!-- 1) 제일 위: 입력칸 -->
 <div class="card" id="inCard" data-cid="inCard">
@@ -740,6 +758,7 @@ function confirmDel(b,origTxt){
 }
 function startFixEdit(fid){
  const f=fixList.find(x=>x.id===fid);if(!f)return;
+ if(hiddenCards.includes("inCard")) setCardHidden("inCard",false);
  editId=null;editFixId=fid;
  $("fDate").value=f.start||today();
  $("fAmt").value=String(Math.abs(f.amount));
@@ -760,6 +779,7 @@ function startFixEdit(fid){
 }
 function startEdit(id){
  const r=rows.find(x=>x.id===id);if(!r)return;
+ if(hiddenCards.includes("inCard")) setCardHidden("inCard",false);
  editFixId=null;editId=id;
  $("fDate").value=r.date;$("fAmt").value=String(Math.abs(r.amount));$("fMemo").value=r.memo==="(메모 없음)"?"":r.memo;
  const c=ALIAS[r.cat]||r.cat;
@@ -1005,11 +1025,59 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261202_liv_v10";
-/* ---- 항목 칸(카드) 자유 이동 (▲ / ▼ 버튼 + 마우스·터치 드래그 ⠿ + PC·모바일 동기화) ---- */
-let layoutDoc={}, _draggingCard=false;
+const APP_VER="20261203_liv_v11";
+/* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
+let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
+const CARD_HIDE_LS_KEY="agy_liv_card_hidden_v1";
+const CARD_LABELS={
+ inCard:"➕ 생활비 지출 입력",
+ calCard:"📅 이번 달 생활비 달력",
+ budgetCard:"💧 이번 달 남은 생활비",
+ cumCard:"💰 매달 생활비 남은 금액 · 누적",
+ catCard:"🧾 항목별 생활비 지출",
+ fixCard:"📌 매달 고정 생활비 지출",
+ recentSumCard:"🛒 최근 지출 요약",
+ listCard:"📋 이번 달 생활비 내역"
+};
 function getMainCards(){return [...document.querySelectorAll("main > .card[data-cid]")]}
+function getVisibleMainCards(){return getMainCards().filter(c=>!c.classList.contains("card-hidden"))}
+function getCardLabel(cid){return CARD_LABELS[cid]||cid}
+function renderHiddenControls(){
+ const panel=$("hiddenPanel"), qbar=$("hiddenQuickBar"), body=$("hiddenPanelBody"), allBtn=$("btnShowAllCards");
+ if(!panel||!qbar||!body) return;
+ const panelOpen=(panel.style.display!=="none");
+ if(allBtn) allBtn.style.display=hiddenCards.length?"inline-block":"none";
+ if(hiddenCards.length&&!panelOpen){
+  qbar.style.display="flex";
+  qbar.innerHTML="<span style='color:var(--sub);font-weight:600'>숨긴 칸 "+hiddenCards.length+"개:</span>"+
+   hiddenCards.map(cid=>"<button type='button' class='hp-chip is-hidden' data-restore='"+esc(cid)+"' title='눌러서 다시 보이기'>+ "+esc(getCardLabel(cid))+"</button>").join("")+
+   "<button type='button' class='sky-btn' data-show-all='1' style='margin-left:auto'>모두 보이기</button>";
+ }else{
+  qbar.style.display="none";
+  qbar.innerHTML="";
+ }
+ const cards=getMainCards();
+ body.innerHTML="<div class='hp-chips'>"+cards.map(c=>{
+  const cid=c.dataset.cid, hid=hiddenCards.includes(cid);
+  return "<button type='button' class='hp-chip "+(hid?"is-hidden":"is-shown")+"' data-toggle-cid='"+esc(cid)+"' title='"+(hid?"눌러서 다시 보이기":"눌러서 이 칸 숨기기")+"'>"+
+   (hid?"+ "+esc(getCardLabel(cid))+" (숨김됨)":"✓ "+esc(getCardLabel(cid)))+
+  "</button>";
+ }).join("")+"</div>";
+}
+function applyHiddenCards(arr){
+ const validIds=new Set(getMainCards().map(c=>c.dataset.cid));
+ const next=[];
+ (Array.isArray(arr)?arr:[]).forEach(id=>{if(validIds.has(id)&&!next.includes(id))next.push(id)});
+ hiddenCards=next;
+ getMainCards().forEach(c=>c.classList.toggle("card-hidden",hiddenCards.includes(c.dataset.cid)));
+ const btn=$("gCols");
+ if(btn){
+  btn.textContent=hiddenCards.length?("👁 숨긴 칸 ("+hiddenCards.length+")"):"👁 칸 관리";
+  btn.classList.toggle("has-hidden",hiddenCards.length>0);
+ }
+ renderHiddenControls();
+}
 function applyCardOrder(orderArr){
  if(_draggingCard||!Array.isArray(orderArr)||!orderArr.length) return;
  const mainEl=document.querySelector("main"), cards=getMainCards(), byId=new Map(cards.map(c=>[c.dataset.cid,c]));
@@ -1019,30 +1087,57 @@ function applyCardOrder(orderArr){
  curIds.forEach(id=>{if(!nextIds.includes(id))nextIds.push(id)});
  if(nextIds.join("|")===curIds.join("|")) return;
  nextIds.forEach(id=>mainEl.appendChild(byId.get(id)));
+ renderHiddenControls();
 }
 async function persistCardOrder(){
  const ids=getMainCards().map(c=>c.dataset.cid);
  try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(ids))}catch(e){}
- layoutDoc=Object.assign({},layoutDoc,{livCards:ids,uts:Date.now()});
+ try{localStorage.setItem(CARD_HIDE_LS_KEY,JSON.stringify(hiddenCards))}catch(e){}
+ layoutDoc=Object.assign({},layoutDoc,{livCards:ids,livHiddenCards:hiddenCards.slice(),uts:Date.now()});
  if(setCol){try{await setCol.doc("layout").set(layoutDoc)}catch(e){}}
 }
 function flashMoved(card){
  card.classList.add("moved-flash");
  setTimeout(()=>card.classList.remove("moved-flash"),650);
 }
+function setCardHidden(cid,hideBool){
+ const el=document.querySelector("main > .card[data-cid='"+cid+"']");
+ if(!el)return;
+ const next=hideBool?(hiddenCards.includes(cid)?hiddenCards:hiddenCards.concat([cid])):hiddenCards.filter(x=>x!==cid);
+ applyHiddenCards(next);
+ persistCardOrder();
+ if(!hideBool){
+  flashMoved(el);
+  el.scrollIntoView({behavior:"smooth",block:"nearest"});
+  $("msg").textContent="👁 «"+getCardLabel(cid)+"» 칸을 다시 표시했어요 ✓";
+ }else{
+  $("msg").textContent="🙈 «"+getCardLabel(cid)+"» 칸을 숨겼어요 (상단 «👁 숨긴 칸»에서 언제든 복구 가능)";
+ }
+}
+function showAllCards(){
+ if(!hiddenCards.length)return;
+ applyHiddenCards([]);
+ persistCardOrder();
+ $("msg").textContent="👁 숨긴 칸을 모두 다시 표시했어요 ✓";
+}
 function initCardReorder(){
  try{const saved=JSON.parse(localStorage.getItem(CARD_LS_KEY)||"null");if(saved)applyCardOrder(saved)}catch(e){}
+ try{const savedH=JSON.parse(localStorage.getItem(CARD_HIDE_LS_KEY)||"null");applyHiddenCards(savedH||[])}catch(e){applyHiddenCards([])}
  getMainCards().forEach(card=>{
   const h2=card.querySelector("h2");
   if(!h2||h2.querySelector(".card-mv"))return;
   const mv=document.createElement("span");
   mv.className="card-mv";
-  mv.innerHTML="<span class='drag-h' title='길게 누르거나 드래그하여 칸 이동'>⠿</span><button type='button' class='cmv-u' title='칸 위로 이동'>▲</button><button type='button' class='cmv-d' title='칸 아래로 이동'>▼</button>";
+  mv.innerHTML="<span class='drag-h' title='길게 누르거나 드래그하여 칸 이동'>⠿</span><button type='button' class='cmv-u' title='칸 위로 이동'>▲</button><button type='button' class='cmv-d' title='칸 아래로 이동'>▼</button><button type='button' class='cmv-h' title='이 칸 숨기기'>숨김</button>";
   const rightWrap=h2.querySelector(".h2-right");
   if(rightWrap) rightWrap.appendChild(mv); else h2.appendChild(mv);
+  mv.querySelector(".cmv-h").onclick=e=>{
+   e.preventDefault();e.stopPropagation();
+   setCardHidden(card.dataset.cid,true);
+  };
   mv.querySelector(".cmv-u").onclick=e=>{
    e.preventDefault();e.stopPropagation();
-   const list=getMainCards(), i=list.indexOf(card);
+   const list=getVisibleMainCards(), i=list.indexOf(card);
    if(i<=0)return;
    list[i-1].before(card);
    flashMoved(card);card.scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -1050,7 +1145,7 @@ function initCardReorder(){
   };
   mv.querySelector(".cmv-d").onclick=e=>{
    e.preventDefault();e.stopPropagation();
-   const list=getMainCards(), i=list.indexOf(card);
+   const list=getVisibleMainCards(), i=list.indexOf(card);
    if(i<0||i>=list.length-1)return;
    list[i+1].after(card);
    flashMoved(card);card.scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -1097,6 +1192,29 @@ function initCardReorder(){
  });
 }
 initCardReorder();
+if($("gCols"))$("gCols").onclick=()=>{
+ const p=$("hiddenPanel"); if(!p)return;
+ const show=(p.style.display==="none");
+ p.style.display=show?"block":"none";
+ renderHiddenControls();
+ if(show) p.scrollIntoView({behavior:"smooth",block:"nearest"});
+};
+if($("btnCloseHiddenPanel"))$("btnCloseHiddenPanel").onclick=()=>{
+ const p=$("hiddenPanel"); if(p)p.style.display="none";
+ renderHiddenControls();
+};
+if($("btnShowAllCards"))$("btnShowAllCards").onclick=()=>showAllCards();
+if($("hiddenQuickBar"))$("hiddenQuickBar").addEventListener("click",e=>{
+ const rb=e.target.closest("[data-restore]");
+ if(rb){setCardHidden(rb.dataset.restore,false);return}
+ if(e.target.closest("[data-show-all]")) showAllCards();
+});
+if($("hiddenPanelBody"))$("hiddenPanelBody").addEventListener("click",e=>{
+ const tb=e.target.closest("[data-toggle-cid]");
+ if(!tb)return;
+ const cid=tb.dataset.toggleCid;
+ setCardHidden(cid,!hiddenCards.includes(cid));
+});
 async function checkRemoteUiUpdate(){
  if(location.hostname==="127.0.0.1"||location.hostname==="localhost") return false;
  try{
@@ -1144,7 +1262,11 @@ $("gSync").onclick=async()=>{
   setCol.onSnapshot(snap=>{
    const docs=snap.docs||[];
    const ly=docs.find(x=>x.id==="layout");
-   if(ly&&ly.data()){layoutDoc=ly.data();if(Array.isArray(layoutDoc.livCards)){applyCardOrder(layoutDoc.livCards);try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(layoutDoc.livCards))}catch(e){}}}
+   if(ly&&ly.data()){
+    layoutDoc=ly.data();
+    if(Array.isArray(layoutDoc.livCards)){applyCardOrder(layoutDoc.livCards);try{localStorage.setItem(CARD_LS_KEY,JSON.stringify(layoutDoc.livCards))}catch(e){}}
+    if(Array.isArray(layoutDoc.livHiddenCards)){applyHiddenCards(layoutDoc.livHiddenCards);try{localStorage.setItem(CARD_HIDE_LS_KEY,JSON.stringify(layoutDoc.livHiddenCards))}catch(e){}}
+   }
    const ac=docs.find(x=>x.id==="accounts");
    if(ac&&Array.isArray(ac.data().list)) acctList=ac.data().list;
    fillAcctSelect();
