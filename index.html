@@ -129,7 +129,7 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
   <span>
     <img src="https://yutiful.github.io/living-ledger/favicon.png?v=1" onerror="this.style.display='none'" alt="" style="width:26px;height:26px;border-radius:7px;vertical-align:-6px;margin-right:6px">생활비 가계부
     <span class="sync-pill" title="지현 가계부와 실시간 양방향 자동 연동 중">🔗 지현 가계부 자동연동</span>
-    <button type="button" id="gLock" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">🔒</button>
+    <button type="button" id="gLock" title="현재 잠금 해제됨 · 클릭하면 잠금 모드를 켜고 바로 잠급니다" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer;white-space:nowrap">🔓 잠금 꺼짐</button>
     <button type="button" id="gSync" title="동기화 새로고침" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">🔄</button>
     <button type="button" id="gCols" title="칸 숨김 · 다시 보이기" style="width:auto;padding:4px 10px;font-size:13px;cursor:pointer">👁 칸 관리</button>
   </span>
@@ -1107,7 +1107,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261204_liv_v13";
+const APP_VER="20261204_liv_v14";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
@@ -1369,6 +1369,21 @@ $("gSync").onclick=async()=>{
 })();
 
 (()=>{let lk=null,gCol=null,first=true,idle=null;const te=new TextEncoder();
+ const LIV_LOCK_LS="agy_liv_lock_enabled_v1";
+ let livLockOn=false;
+ try{livLockOn=(localStorage.getItem(LIV_LOCK_LS)==="1");}catch(e){}
+ if(!livLockOn && $("gate")) $("gate").style.display="none";
+ function updateLockBtn(){
+  const b=$("gLock"); if(!b)return;
+  if(livLockOn){
+   b.textContent="🔒 잠금 켜짐";
+   b.title="현재 잠금 켜짐 · 클릭하면 잠금 모드를 해제합니다";
+  }else{
+   b.textContent="🔓 잠금 꺼짐";
+   b.title="현재 잠금 해제됨 · 클릭하면 잠금 모드를 켜고 바로 잠급니다";
+  }
+ }
+ updateLockBtn();
  const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u))), ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
  async function hash(p,salt){const k=await crypto.subtle.importKey("raw",te.encode(p),"PBKDF2",false,["deriveBits"]);return b64(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:200000,hash:"SHA-256"},k,256))}
  function showPair(){
@@ -1379,15 +1394,49 @@ $("gSync").onclick=async()=>{
  }
  function show(){$("gate").style.display="flex";$("pairBox").style.display="none";$("lockBox").style.display="block";$("g1").value="";$("g2").value="";const f=!lk;$("gH").textContent=f?"🔒 생활비 가계부 비밀번호 만들기":"🔒 생활비 가계부 잠금";
   $("g2").style.display=f?"block":"none";$("gBtn").textContent=f?"만들기":"열기";$("gNote").textContent=f?"가계부를 열 때마다 넣을 비밀번호예요 (4자 이상)":"";$("g1").focus()}
- function poke(){clearTimeout(idle);if($("gate").style.display==="none")idle=setTimeout(show,10*60000)}
+ function poke(){clearTimeout(idle);if(livLockOn&&$("gate").style.display==="none")idle=setTimeout(show,10*60000)}
  ["click","keydown","touchstart"].forEach(e=>document.addEventListener(e,poke,{passive:true}));
  async function go(){const p=$("g1").value;if(!p){$("gNote").textContent="비밀번호를 넣어 주세요";return}
   if(!lk){if(p.length<4){$("gNote").textContent="4자 이상으로 만들어 주세요";return}if(p!==$("g2").value){$("gNote").textContent="두 번 입력한 비밀번호가 달라요";return}
    const salt=crypto.getRandomValues(new Uint8Array(16));lk={salt:b64(salt),h:await hash(p,salt),uts:Date.now()};try{await gCol.doc("lock").set(lk)}catch(e){$("gNote").textContent="저장 실패: "+e.message;lk=null;return}}
   else if(await hash(p,ub(lk.salt))!==lk.h){$("gNote").textContent="비밀번호가 틀렸어요";return}
   $("gate").style.display="none";poke()}
- $("gBtn").onclick=go;$("g1").onkeydown=$("g2").onkeydown=e=>{if(e.key==="Enter")go()};$("gLock").onclick=e=>{e.stopPropagation();clearTimeout(idle);show()};
+ $("gBtn").onclick=go;$("g1").onkeydown=$("g2").onkeydown=e=>{if(e.key==="Enter")go()};
+ $("gLock").onclick=async e=>{
+  e.stopPropagation();
+  if(livLockOn){
+   livLockOn=false;
+   try{localStorage.setItem(LIV_LOCK_LS,"0")}catch(_){}
+   clearTimeout(idle);
+   updateLockBtn();
+   $("msg").textContent="🔓 생활비 가계부 잠금 모드를 풀었어요 (다시 잠그려면 상단 «🔓 잠금 꺼짐» 클릭) ✓";
+   if(gCol){try{await gCol.doc("livLock").set({enabled:false,uts:Date.now()})}catch(err){$("msg").textContent="잠금 설정 저장 실패: "+err.message}}
+  }else{
+   livLockOn=true;
+   try{localStorage.setItem(LIV_LOCK_LS,"1")}catch(_){}
+   updateLockBtn();
+   show();
+   $("msg").textContent="🔒 생활비 가계부 잠금 모드를 켰어요 ✓";
+   if(gCol){try{await gCol.doc("livLock").set({enabled:true,uts:Date.now()})}catch(err){}}
+  }
+ };
  (async()=>{try{const db=await openDb();if(!db){showPair();return}
-  gCol=db.collection("settings");gCol.onSnapshot(s=>{const d=(s.docs||[]).find(x=>x.id==="lock");lk=d?d.data():null;if(first){first=false;show()}},e=>{$("gNote").textContent="불러오기 실패: "+(e&&e.message||"")})}
+  gCol=db.collection("settings");gCol.onSnapshot(s=>{
+   const docs=s.docs||[];
+   const d=docs.find(x=>x.id==="lock");lk=d?d.data():null;
+   const llDoc=docs.find(x=>x.id==="livLock");
+   const ll=llDoc?llDoc.data():null;
+   livLockOn=(ll&&typeof ll.enabled==="boolean")?ll.enabled:false;
+   try{localStorage.setItem(LIV_LOCK_LS,livLockOn?"1":"0")}catch(_){}
+   updateLockBtn();
+   if(first){
+    first=false;
+    if(livLockOn) show();
+    else{if($("gate"))$("gate").style.display="none";clearTimeout(idle)}
+   }else if(!livLockOn && $("pairBox") && $("pairBox").style.display==="none"){
+    if($("gate"))$("gate").style.display="none";
+    clearTimeout(idle);
+   }
+  },e=>{$("gNote").textContent="불러오기 실패: "+(e&&e.message||"")})}
   catch(e){$("gNote").textContent="연결 실패"}})()})();
 </script></body></html>
