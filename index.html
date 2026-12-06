@@ -40,6 +40,15 @@ input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2
 .fx-act button,.sky-btn{width:auto;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);cursor:pointer;font-size:12.5px;font-weight:600;white-space:nowrap}
 .fx-act button:hover,.sky-btn:hover{border-color:var(--acc);color:var(--acc)}
 .fx-act button.armed,.sky-btn.armed{background:var(--red);border-color:var(--red);color:#fff}
+.fx-row{border-radius:8px;transition:background .2s}
+.fx-row .fx-drag{flex:0 0 auto!important;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;padding:2px 5px;border-radius:6px;color:var(--sub);font-size:15px;line-height:1}
+.fx-row .fx-drag:hover{color:var(--acc);background:var(--soft)}
+.fx-row .fx-drag:active{cursor:grabbing;background:var(--soft);color:var(--acc)}
+.fx-row .fxm{flex:1;min-width:0}
+.fx-row.fx-dragging{opacity:.68;background:var(--soft);outline:1.5px dashed var(--acc)}
+.fx-row.fx-moved{background:var(--soft)}
+.fx-act button.fxu,.fx-act button.fxdn{padding:3px 6px;font-size:11.5px;color:var(--sub)}
+.fx-act button.fxu:disabled,.fx-act button.fxdn:disabled{opacity:.3;cursor:default}
 .it.editing{background:rgba(2,132,199,.1);border-radius:8px}
 .mv{display:inline-flex;margin-left:6px}.mv button{width:auto;padding:0 7px;border:0;background:none;color:var(--sub);cursor:pointer;font-size:13px}
 .row span:first-child{flex:1;min-width:0}
@@ -644,6 +653,7 @@ async function syncFixed(){
  }catch(e){$("msg").textContent="고정 지출 자동 입력 실패: "+e.message}
  syncing=false;
 }
+let _draggingFixed=false;
 async function saveFixed(nextLivFixed){
  const nonLiv=allFixList.filter(f=>!isLivFix(f));
  allFixList=nonLiv.concat(nextLivFixed);
@@ -653,18 +663,95 @@ async function saveFixed(nextLivFixed){
  await setCol.doc("fixed").set({list:allFixList,uts:Date.now()});
  await syncFixed();
 }
-const fRow=f=>"<div class='row"+(f.id===editFixId?" editing":"")+"'>"+
+const fRow=(f,idx,total)=>"<div class='row fx-row"+(f.id===editFixId?" editing":"")+"' data-fid='"+esc(f.id)+"'>"+
+ "<span class='fx-drag' data-id='"+esc(f.id)+"' title='길게 누르거나 드래그하여 순서 변경'>⠿</span>"+
  "<span class='fxm' data-id='"+esc(f.id)+"' style='cursor:pointer' title='클릭하여 고정 지출 수정'>"+esc(f.memo)+" <small style='color:var(--sub)'>"+esc(f.cat)+" · "+(f.freq==="d"?"매일":"매달 "+f.day+"일")+"</small></span>"+
  "<b>"+won(Math.abs(f.amount))+"</b>"+
- "<span class='fx-act'><button type='button' class='fxe' data-id='"+esc(f.id)+"'>수정</button><button type='button' class='fxd' data-id='"+esc(f.id)+"'>삭제</button></span>"+
+ "<span class='fx-act'><button type='button' class='fxu' data-id='"+esc(f.id)+"' title='위로 이동'"+(idx===0?" disabled":"")+">▲</button><button type='button' class='fxdn' data-id='"+esc(f.id)+"' title='아래로 이동'"+(idx===total-1?" disabled":"")+">▼</button><button type='button' class='fxe' data-id='"+esc(f.id)+"'>수정</button><button type='button' class='fxd' data-id='"+esc(f.id)+"'>삭제</button></span>"+
 "</div>";
 function renderFixed(){
+ if(_draggingFixed) return;
  const per=f=>f.freq==="d"?Math.abs(f.amount)*30:Math.abs(f.amount);
  const ex=fixList.filter(isLivFix);
  const exp=ex.reduce((t,f)=>t+per(f),0);
  $("fixExpSum").textContent=won(exp);
- $("fixExpRows").innerHTML=ex.length?ex.map(fRow).join(""):"<div style='color:var(--sub);font-size:13px'>«➕ 추가» 버튼이나 입력칸의 «📌 고정으로 반복»으로 등록하면 매달 자동 입력돼요</div>";
+ $("fixExpRows").innerHTML=ex.length?ex.map((f,i)=>fRow(f,i,ex.length)).join(""):"<div style='color:var(--sub);font-size:13px'>«➕ 추가» 버튼이나 입력칸의 «📌 고정으로 반복»으로 등록하면 매달 자동 입력돼요</div>";
 }
+async function saveFixedOrder(nextLivFixed,movedId){
+ const nonLiv=allFixList.filter(f=>!isLivFix(f));
+ allFixList=nonLiv.concat(nextLivFixed);
+ fixList=nextLivFixed;
+ renderFixed();
+ if(movedId){
+  const rEl=document.querySelector("#fixExpRows .fx-row[data-fid='"+movedId+"']");
+  if(rEl){rEl.classList.add("fx-moved");setTimeout(()=>rEl.classList.remove("fx-moved"),600)}
+ }
+ try{
+  if(setCol) await setCol.doc("fixed").set({list:allFixList,uts:Date.now()});
+  $("msg").textContent="📌 고정 지출 순서를 변경했어요 ✓";
+ }catch(err){$("msg").textContent="순서 저장 실패: "+err.message}
+}
+async function moveFixedItem(fid,dir){
+ const ex=fixList.filter(isLivFix);
+ const i=ex.findIndex(f=>String(f.id)===String(fid)), j=i+dir;
+ if(i<0||j<0||j>=ex.length) return;
+ const next=ex.slice();
+ [next[i],next[j]]=[next[j],next[i]];
+ await saveFixedOrder(next,fid);
+}
+function bindFixedDrag(containerEl){
+ if(!containerEl) return;
+ containerEl.addEventListener("pointerdown",e=>{
+  const dh=e.target.closest(".fx-drag");
+  if(!dh) return;
+  const row=dh.closest(".fx-row");
+  if(!row) return;
+  e.preventDefault();e.stopPropagation();
+  _draggingFixed=true;
+  let moved=false, lastSwap=0;
+  const fid=row.dataset.fid;
+  row.classList.add("fx-dragging");
+  try{dh.setPointerCapture(e.pointerId)}catch(_){}
+  const onMove=ev=>{
+   if(!_draggingFixed) return;
+   ev.preventDefault();
+   if(ev.clientY<75) window.scrollBy(0,-12);
+   else if(ev.clientY>window.innerHeight-75) window.scrollBy(0,12);
+   const now=Date.now();
+   if(now-lastSwap<75) return;
+   const hit=document.elementsFromPoint(ev.clientX,ev.clientY).map(el=>el.closest&&el.closest(".fx-row")).find(r=>r&&r!==row&&r.parentElement===containerEl);
+   if(!hit) return;
+   const list=[...containerEl.querySelectorAll(".fx-row")], iDrag=list.indexOf(row), iHit=list.indexOf(hit);
+   if(iDrag<0||iHit<0) return;
+   const rc=hit.getBoundingClientRect();
+   const ratio=(ev.clientY-rc.top)/Math.max(rc.height,1);
+   if(iDrag<iHit&&ratio>0.35){hit.after(row);moved=true;lastSwap=now}
+   else if(iDrag>iHit&&ratio<0.65){hit.before(row);moved=true;lastSwap=now}
+  };
+  const onUp=()=>{
+   if(!_draggingFixed) return;
+   _draggingFixed=false;
+   row.classList.remove("fx-dragging");
+   dh.removeEventListener("pointermove",onMove);
+   dh.removeEventListener("pointerup",onUp);
+   dh.removeEventListener("pointercancel",onUp);
+   try{dh.releasePointerCapture(e.pointerId)}catch(_){}
+   const orderedIds=[...containerEl.querySelectorAll(".fx-row")].map(r=>r.dataset.fid);
+   if(moved&&orderedIds.length){
+    const ex=fixList.filter(isLivFix), byId=new Map(ex.map(f=>[String(f.id),f])), next=[];
+    orderedIds.forEach(id=>{const it=byId.get(String(id));if(it&&!next.includes(it))next.push(it)});
+    ex.forEach(f=>{if(!next.includes(f))next.push(f)});
+    saveFixedOrder(next,fid);
+   }else{
+    renderFixed();
+   }
+  };
+  dh.addEventListener("pointermove",onMove);
+  dh.addEventListener("pointerup",onUp);
+  dh.addEventListener("pointercancel",onUp);
+ });
+}
+bindFixedDrag($("fixExpRows"));
 if($("btnAddLivFixToggle")){
  $("btnAddLivFixToggle").onclick=()=>{
   const b=$("livFixAddBox"), open=b.style.display==="none";
@@ -701,6 +788,8 @@ if($("btnSaveLivFix")){
  ["newLivFixMemo","newLivFixAmt","newLivFixDay"].forEach(id=>{if($(id))$(id).onkeydown=e=>{if(e.key==="Enter")saveLivQuick()}});
 }
 $("fixExpRows").addEventListener("click",async e=>{
+ const mvBtn=e.target.closest(".fxu,.fxdn");
+ if(mvBtn){e.preventDefault();e.stopPropagation();if(mvBtn.disabled)return;await moveFixedItem(mvBtn.dataset.id,mvBtn.classList.contains("fxu")?-1:1);return}
  const editTrigger=e.target.closest(".fxe,.fxm");
  if(editTrigger){e.preventDefault();e.stopPropagation();startFixEdit(editTrigger.dataset.id);return}
  const delBtn=e.target.closest(".fxd");
@@ -1108,7 +1197,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261205_liv_v15";
+const APP_VER="20261206_liv_v16";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
