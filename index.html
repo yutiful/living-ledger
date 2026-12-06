@@ -314,7 +314,7 @@ function b64ToU8(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.l
 
 function createCloudGistDb(pair){
  const mem={ledger:{},settings:{}}, tombs=new Set(), subs={ledger:new Set(),settings:new Set()};
- let loaded=false, loadPromise=null, keyPromise=null, writeChain=Promise.resolve(), writing=false;
+ let loaded=false, loadPromise=null, keyPromise=null, writeChain=Promise.resolve(), writing=false, writeVer=0, pendingWrites=0, flushTimer=null, flushWaiters=[];
  const clone=x=>JSON.parse(JSON.stringify(x));
  const snapFor=name=>({docs:Object.entries(mem[name]).map(([id,data])=>({id,data:()=>clone(data)}))});
  const emit=name=>{const sn=snapFor(name);subs[name].forEach(fn=>{try{fn(sn)}catch(e){console.error(e)}})};
@@ -368,6 +368,7 @@ function createCloudGistDb(pair){
   return loadPromise;
  };
  const mergeAndPush=async()=>{
+  const snapVer=writeVer;
   writing=true;
   try{
    const rem=await fetchRemote().catch(()=>({ledger:{},settings:{},tombstones:[]}));
@@ -392,33 +393,49 @@ function createCloudGistDb(pair){
    const enc=await encVault(nextVault);
    const pr=await fetch("https://api.github.com/gists/"+pair.g,{method:"PATCH",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({files:{"vault.enc":{content:enc}}})});
    if(!pr.ok) throw new Error("클라우드 저장 HTTP "+pr.status);
-   applyVault(nextVault);
-   emit("settings");emit("ledger");
+   if(writeVer===snapVer){
+    applyVault(nextVault);
+    emit("settings");emit("ledger");
+   }
    notifyCrossTab();
   }finally{
    writing=false;
   }
  };
  const queueWrite=()=>{
-  writeChain=writeChain.then(()=>mergeAndPush());
-  return writeChain;
+  return new Promise((res,rej)=>{
+   flushWaiters.push({res,rej});
+   if(flushTimer) clearTimeout(flushTimer);
+   flushTimer=setTimeout(()=>{
+    flushTimer=null;
+    const waiters=flushWaiters.splice(0,flushWaiters.length);
+    writeChain=writeChain.catch(()=>{}).then(async()=>{
+     pendingWrites++;
+     try{await mergeAndPush()}
+     finally{pendingWrites=Math.max(0,pendingWrites-1)}
+    });
+    writeChain.then(()=>waiters.forEach(w=>w.res()),e=>waiters.forEach(w=>w.rej(e)));
+   },250);
+  });
  };
  const pullNow=async()=>{
-  if(writing) return;
+  if(writing||pendingWrites>0||flushTimer) return;
+  const sv=writeVer;
   const v=await fetchRemote();
+  if(writing||pendingWrites>0||flushTimer||writeVer!==sv) return;
   applyVault(v);
   emit("settings");emit("ledger");
  };
- document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&loaded&&!writing)pullNow().catch(()=>{})});
- window.addEventListener("focus",()=>{if(loaded&&!writing)pullNow().catch(()=>{})});
- setInterval(()=>{if(document.visibilityState==="visible"&&loaded&&!writing)pullNow().catch(()=>{})},15000);
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&loaded&&!writing&&!pendingWrites&&!flushTimer)pullNow().catch(()=>{})});
+ window.addEventListener("focus",()=>{if(loaded&&!writing&&!pendingWrites&&!flushTimer)pullNow().catch(()=>{})});
+ setInterval(()=>{if(document.visibilityState==="visible"&&loaded&&!writing&&!pendingWrites&&!flushTimer)pullNow().catch(()=>{})},15000);
  try{
   if(typeof BroadcastChannel!=="undefined"){
    const bc=new BroadcastChannel("agy_ledger_sync_v1");
-   bc.onmessage=()=>{if(loaded&&!writing)pullNow().catch(()=>{})};
+   bc.onmessage=()=>{if(loaded&&!writing&&!pendingWrites&&!flushTimer)pullNow().catch(()=>{})};
   }
  }catch(e){}
- window.addEventListener("storage",e=>{if(e.key==="agy_ledger_sync_ping"&&loaded&&!writing)pullNow().catch(()=>{})});
+ window.addEventListener("storage",e=>{if(e.key==="agy_ledger_sync_ping"&&loaded&&!writing&&!pendingWrites&&!flushTimer)pullNow().catch(()=>{})});
  const collection=name=>({
   onSnapshot(cb,errCb){
    subs[name].add(cb);
@@ -430,8 +447,10 @@ function createCloudGistDb(pair){
    return {
     async set(data){
      await ensureLoaded();
+     writeVer++;
+     const prevUts=Number((mem[name][id]&&mem[name][id].uts)||0);
      const c=clone(data);delete c.id;
-     c.uts=Date.now();
+     c.uts=Math.max(Date.now(),prevUts+1);
      mem[name][id]=c;
      if(name==="ledger") tombs.delete(id);
      emit(name);
@@ -439,6 +458,7 @@ function createCloudGistDb(pair){
     },
     async delete(){
      await ensureLoaded();
+     writeVer++;
      delete mem[name][id];
      if(name==="ledger") tombs.add(id);
      emit(name);
@@ -452,7 +472,7 @@ function createCloudGistDb(pair){
 
 function createLocalDb(){
  const mem={ledger:{},settings:{}}, subs={ledger:new Set(),settings:new Set()};
- let loaded=false, loadPromise=null, bootHtmlMtime=0, lastUpdatedAt=0, lastSettingsSig="";
+ let loaded=false, loadPromise=null, bootHtmlMtime=0, lastUpdatedAt=0, lastSettingsSig="", writeVer=0, pendingWrites=0, writeChain=Promise.resolve();
  const clone=x=>JSON.parse(JSON.stringify(x));
  const snapFor=name=>({docs:Object.entries(mem[name]).map(([id,data])=>({id,data:()=>clone(data)}))});
  const emit=name=>{const sn=snapFor(name);subs[name].forEach(fn=>{try{fn(sn)}catch(e){console.error(e)}})};
@@ -469,8 +489,10 @@ function createLocalDb(){
   loaded=true;
  };
  const checkState=()=>{
+  if(pendingWrites>0) return;
+  const sv=writeVer;
   fetch("/api/living-ledger/state?_t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(st=>{
-   if(!st)return;
+   if(!st||pendingWrites>0||writeVer!==sv)return;
    if(bootHtmlMtime&&st.html_mtime&&st.html_mtime>bootHtmlMtime+0.5){location.reload();return}
    const sig=JSON.stringify(st.settings||{});
    if(loaded&&(Math.abs((st.updated_at||0)-lastUpdatedAt)>0.001||sig!==lastSettingsSig)){applyState(st);emit("settings");emit("ledger")}
@@ -491,11 +513,23 @@ function createLocalDb(){
   if(!loadPromise) loadPromise=fetch("/api/living-ledger/state?_t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(st=>{applyState(st)}).catch(e=>{loadPromise=null;throw e});
   return loadPromise;
  };
- const writeOps=async ops=>{
-  const r=await fetch("/api/living-ledger/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
-  notifyCrossTab();
+ const writeOps=(ops,myVer)=>{
+  writeChain=writeChain.catch(()=>{}).then(async()=>{
+   pendingWrites++;
+   try{
+    const r=await fetch("/api/living-ledger/write",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ops})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
+    if(writeVer===myVer){
+     if(j.updated_at) lastUpdatedAt=j.updated_at;
+     if(j.settings) lastSettingsSig=JSON.stringify(j.settings);
+    }
+    notifyCrossTab();
+   }finally{
+    pendingWrites=Math.max(0,pendingWrites-1);
+   }
+  });
+  return writeChain;
  };
  const collection=name=>({
   onSnapshot(cb,errCb){
@@ -508,16 +542,19 @@ function createLocalDb(){
    return {
     async set(data){
      await ensureLoaded();
-     const c=clone(data);c.uts=Date.now();
+     const myVer=++writeVer;
+     const prevUts=Number((mem[name][id]&&mem[name][id].uts)||0);
+     const c=clone(data);c.uts=Math.max(Date.now(),prevUts+1);
      mem[name][id]=c;
      emit(name);
-     await writeOps([{op:"set",collection:name,id,data:clone(c)}]);
+     await writeOps([{op:"set",collection:name,id,data:clone(c)}],myVer);
     },
     async delete(){
      await ensureLoaded();
+     const myVer=++writeVer;
      delete mem[name][id];
      emit(name);
-     await writeOps([{op:"delete",collection:name,id}]);
+     await writeOps([{op:"delete",collection:name,id}],myVer);
     }
    };
   }
@@ -525,7 +562,7 @@ function createLocalDb(){
  return {
   isLocal:true,
   collection,
-  refreshFromState(st){applyState(st);emit("settings");emit("ledger")}
+  refreshFromState(st){if(pendingWrites>0)return;applyState(st);emit("settings");emit("ledger")}
  };
 }
 
@@ -1197,7 +1234,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261206_liv_v16";
+const APP_VER="20261206_liv_v17";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
