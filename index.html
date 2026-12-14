@@ -33,6 +33,9 @@ input,select,button{font:inherit;padding:11px;border:1px solid var(--line);borde
 input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2px rgba(56,189,248,.22)}
 .g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 .go{background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;border:0;font-weight:700;cursor:pointer}
+.go.add-liv{background:linear-gradient(135deg,#10b981,#059669)}
+.seg{display:flex;gap:6px;margin-bottom:8px}.seg button{flex:1;cursor:pointer;font-weight:600}.seg .on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#tAddLiv.on{background:var(--grn);border-color:var(--grn);color:#fff}
 .it{display:flex;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .it .m{flex:1;min-width:0}.it .m small{color:var(--sub)}.it .a{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .it .x,.it .e,.row .x{width:auto;padding:5px 9px;border:0;color:var(--sub);background:none;cursor:pointer}
@@ -154,12 +157,13 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 <!-- 1) 제일 위: 입력칸 -->
 <div class="card" id="inCard" data-cid="inCard">
   <h2><span id="inTitle">➕ 생활비 지출 입력</span></h2>
+  <div class="seg"><button type="button" id="tExp" class="on">💸 생활비 지출</button><button type="button" id="tAddLiv">💰 추가 생활비</button></div>
   <div class="g"><input id="fDate" type="date"><input id="fAmt" inputmode="decimal" placeholder="금액 (12000, 2.5만)"></div>
   <input id="fMemo" placeholder="내용 (예: 지유 이유식, 마트 장보기)" style="margin-bottom:8px">
-  <div class="g"><select id="fCat"></select><select id="fAcct" title="출금 통장 연동"></select></div>
+  <div class="g" id="catAcctRow"><select id="fCat"></select><select id="fAcct" title="출금 통장 연동"></select></div>
   <button type="button" class="go" id="add" style="margin-bottom:8px">저장</button>
   <div class="g" id="catAdd"><input id="newCat" placeholder="새 항목 (예: 외식·카페)"><button type="button" id="addCat">➕ 항목 추가</button></div>
-  <label style="display:flex;gap:8px;align-items:center;margin:4px 0 8px;cursor:pointer"><input type="checkbox" id="fFix" style="width:auto"><span id="fFixTxt">📌 고정으로 반복 (자동 입력)</span></label>
+  <label id="fFixLbl" style="display:flex;gap:8px;align-items:center;margin:4px 0 8px;cursor:pointer"><input type="checkbox" id="fFix" style="width:auto"><span id="fFixTxt">📌 고정으로 반복 (자동 입력)</span></label>
   <div class="g" id="fixOpt" style="display:none"><select id="fFreq"><option value="m">매달</option><option value="d">매일</option></select><input id="fDay" type="number" min="1" max="31" placeholder="며칠에 (1~31)"></div>
   <button type="button" id="cancel" style="display:none;margin-top:4px;cursor:pointer">수정 취소</button>
 </div>
@@ -175,15 +179,17 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
 <div class="card budget-card" id="budgetCard" data-cid="budgetCard">
   <h2>
     <span id="budgetHeadTxt">💧 이번 달 남은 생활비 (월 100만원)</span>
-    <span class="h2-right" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="sky-btn" id="btnBudgetToggle" style="padding:2px 8px;font-size:12px">예산 변경</button></span>
+    <span class="h2-right" style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="sky-btn" id="btnQuickAddLiv" style="padding:2px 8px;font-size:12px;color:var(--grn);border-color:var(--grn)">➕ 추가 생활비</button><button type="button" class="sky-btn" id="btnBudgetToggle" style="padding:2px 8px;font-size:12px">예산 변경</button></span>
   </h2>
   <div class="big sky" id="lLeft">1,000,000원</div>
   <div id="dailyHint"></div>
   <div class="bar"><i id="lBar" style="width:0%"></i></div>
-  <div class="row"><span style="color:var(--sub)">이번 달 생활비 예산</span><b id="bTotal">1,000,000원</b></div>
+  <div class="row"><span style="color:var(--sub)">기본 생활비 예산</span><b id="bBase">1,000,000원</b></div>
+  <div class="row" id="bExtraRow" style="display:none"><span style="color:var(--sub)" id="bExtraLbl">➕ 추가 생활비</span><b class="plus" id="bExtra">0원</b></div>
+  <div class="row"><span style="color:var(--sub)">이번 달 총 생활비 예산</span><b id="bTotal">1,000,000원</b></div>
   <div class="row"><span style="color:var(--sub)">이번 달 쓴 금액 (<span id="bPct">0%</span>)</span><b class="warn" id="bSpent">0원</b></div>
   <div id="budgetEditBox" class="edit-box" style="display:none">
-    <input id="inBudget" inputmode="decimal" placeholder="월 생활비 예산 (예: 100만)">
+    <input id="inBudget" inputmode="decimal" placeholder="월 기본 생활비 예산 (예: 100만)">
     <button type="button" class="go" id="btnSaveBudget">저장</button>
   </div>
 </div>
@@ -275,7 +281,8 @@ const esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 const isLivRow=r=>r&&Number(r.amount)<0&&!SEP.includes(ALIAS[r.cat]||r.cat);
 const isLivFix=f=>f&&Number(f.amount)<0&&!SEP.includes(ALIAS[f.cat]||f.cat);
 const isFixedRow=r=>Boolean(r&&(r.fixed||String(r.id||"").startsWith("fx_")));
-let rows=[], col=null, editId=null, editFixId=null, cur=new Date(); cur.setDate(1);
+const isLivExtraRow=r=>Boolean(r&&Number(r.amount)>0&&r.cat==="생활비"&&!isFixedRow(r));
+let rows=[], col=null, editId=null, editFixId=null, inMode="exp", cur=new Date(); cur.setDate(1);
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 $("fDate").value=today();
 let _dbPromise=null, _localDb=null, _cloudDb=null;
@@ -313,6 +320,7 @@ function u8ToB64(u){let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCo
 function b64ToU8(b){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
 
 function createCloudGistDb(pair){
+ let activePair=Object.assign({},pair);
  const mem={ledger:{},settings:{}}, tombs=new Set(), restoredIds=new Set(), subs={ledger:new Set(),settings:new Set()};
  let loaded=false, loadPromise=null, keyPromise=null, writeChain=Promise.resolve(), writing=false, writeVer=0, pendingWrites=0, flushTimer=null, flushWaiters=[];
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -323,7 +331,7 @@ function createCloudGistDb(pair){
   try{localStorage.setItem("agy_ledger_sync_ping",String(Date.now())+":living")}catch(e){}
  };
  const getKey=()=>{
-  if(!keyPromise) keyPromise=crypto.subtle.importKey("raw",b64ToU8(pair.k),{name:"AES-GCM"},false,["encrypt","decrypt"]);
+  if(!keyPromise) keyPromise=crypto.subtle.importKey("raw",b64ToU8(activePair.k),{name:"AES-GCM"},false,["encrypt","decrypt"]);
   return keyPromise;
  };
  const decVault=async encStr=>{
@@ -339,8 +347,8 @@ function createCloudGistDb(pair){
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},k,pt));
   return "v1."+u8ToB64(iv)+"."+u8ToB64(ct);
  };
- const fetchRemote=async()=>{
-  const r=await fetch("https://api.github.com/gists/"+pair.g+"?_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json"}});
+ const fetchRemote=async(depth=0)=>{
+  const r=await fetch("https://api.github.com/gists/"+activePair.g+"?_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+activePair.t,Accept:"application/vnd.github+json"}});
   if(!r.ok) throw new Error("클라우드 응답 HTTP "+r.status);
   const j=await r.json();
   const f=(j.files||{})["vault.enc"];
@@ -348,10 +356,21 @@ function createCloudGistDb(pair){
   let raw=f.content||"";
   if(f.truncated&&f.raw_url){
    const sep=f.raw_url.includes("?")?"&":"?";
-   const rr=await fetch(f.raw_url+sep+"_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+pair.t}});
+   const rr=await fetch(f.raw_url+sep+"_t="+Date.now(),{cache:"no-store",headers:{Authorization:"Bearer "+activePair.t}});
    if(rr.ok) raw=await rr.text();
   }
-  return await decVault(raw);
+  const v=await decVault(raw);
+  const mp=v&&v.migrate_pair;
+  if(depth<1&&mp&&mp.g&&mp.k&&String(mp.g)!==activePair.g){
+   activePair={g:String(mp.g),t:String(mp.t||activePair.t),k:String(mp.k)};
+   keyPromise=null;
+   try{
+    localStorage.setItem(PAIR_KEY,JSON.stringify(activePair));
+    localStorage.setItem(MAIN_PAIR_KEY,JSON.stringify(activePair));
+   }catch(e){}
+   return await fetchRemote(depth+1);
+  }
+  return v;
  };
  const applyVault=v=>{
   const nextLed={};
@@ -400,7 +419,7 @@ function createCloudGistDb(pair){
    });
    const nextVault={ledger:mLed,settings:mSet,tombstones:[...allTombs].slice(-500),updated_at:Date.now()/1000};
    const enc=await encVault(nextVault);
-   const pr=await fetch("https://api.github.com/gists/"+pair.g,{method:"PATCH",headers:{Authorization:"Bearer "+pair.t,Accept:"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({files:{"vault.enc":{content:enc}}})});
+   const pr=await fetch("https://api.github.com/gists/"+activePair.g,{method:"PATCH",headers:{Authorization:"Bearer "+activePair.t,Accept:"application/vnd.github+json","Content-Type":"application/json"},body:JSON.stringify({files:{"vault.enc":{content:enc}}})});
    if(!pr.ok) throw new Error("클라우드 저장 HTTP "+pr.status);
    restoredIds.clear();
    if(writeVer===snapVer){
@@ -630,22 +649,28 @@ function acctNameById(id){
  return a?((a.icon||"🏦")+" "+a.name):"";
 }
 
-function getEffectiveBudget(ymKey){
+function getBudgetParts(ymKey){
  const curYm=today().slice(0,7);
- const mRows=rows.filter(r=>r.amount>0&&r.cat==="생활비"&&r.date&&r.date.startsWith(ymKey));
- const mSum=mRows.reduce((t,r)=>t+Number(r.amount||0),0);
- if(ymKey<curYm&&mSum>0) return mSum;
- if(customBudget>0) return customBudget;
- if(mSum>0) return mSum;
+ const livIncRows=rows.filter(r=>Number(r.amount)>0&&r.cat==="생활비"&&r.date&&r.date.startsWith(ymKey));
+ const baseFixRows=livIncRows.filter(isFixedRow), extraRows=livIncRows.filter(r=>!isFixedRow(r));
+ const baseFixSum=baseFixRows.reduce((t,r)=>t+Number(r.amount||0),0);
+ const extra=extraRows.reduce((t,r)=>t+Number(r.amount||0),0);
+ const mSum=livIncRows.reduce((t,r)=>t+Number(r.amount||0),0);
  const fxLiv=allFixList.filter(f=>f.amount>0&&f.cat==="생활비").reduce((t,f)=>t+(f.freq==="d"?f.amount*30:f.amount),0);
- return fxLiv>0?fxLiv:DEFAULT_BUDGET;
+ if(ymKey<curYm&&mSum>0){
+  if(baseFixRows.length>0) return {base:baseFixSum,extra,total:mSum,extraCount:extraRows.length};
+  return {base:mSum,extra:0,total:mSum,extraCount:0};
+ }
+ const base=customBudget>0?customBudget:(baseFixRows.length>0?baseFixSum:(fxLiv>0?fxLiv:DEFAULT_BUDGET));
+ return {base,extra,total:base+extra,extraCount:extraRows.length};
 }
+function getEffectiveBudget(ymKey){return getBudgetParts(ymKey).total}
 
 $("btnBudgetToggle").onclick=()=>{
  const b=$("budgetEditBox"), open=b.style.display==="none";
  b.style.display=open?"flex":"none";
  const mm=String(cur.getMonth()+1).padStart(2,"0"), key=cur.getFullYear()+"-"+mm;
- if(open){$("inBudget").value=String(getEffectiveBudget(key));$("inBudget").focus();$("inBudget").select()}
+ if(open){$("inBudget").value=String(getBudgetParts(key).base);$("inBudget").focus();$("inBudget").select()}
 };
 $("btnSaveBudget").onclick=async()=>{
  const v=amt($("inBudget").value);
@@ -661,11 +686,51 @@ $("btnSaveBudget").onclick=async()=>{
     allFixList=nextAll;
     await setCol.doc("fixed").set({list:nextAll,uts:Date.now()});
    }
-   $("msg").textContent="💧 월 생활비 예산을 "+won(v)+"으로 저장했어요 (지현 가계부에도 연동됨) ✓";
+   if(col){
+    const curYm=today().slice(0,7);
+    const curLivFixRows=rows.filter(r=>isFixedRow(r)&&r.amount>0&&r.cat==="생활비"&&r.date&&r.date.startsWith(curYm));
+    for(const r of curLivFixRows){
+     if(Number(r.amount)!==v){
+      const nr=Object.assign({},r,{amount:v,uts:Date.now()});delete nr.id;
+      await col.doc(r.id).set(nr);
+     }
+    }
+   }
+   $("msg").textContent="💧 월 기본 생활비 예산을 "+won(v)+"으로 저장했어요 (지현 가계부에도 연동됨) ✓";
   }catch(e){$("msg").textContent="예산 저장 실패: "+e.message}
  }
 };
 $("inBudget").onkeydown=e=>{if(e.key==="Enter")$("btnSaveBudget").click()};
+
+function setInMode(m){
+ inMode=(m==="addLiv")?"addLiv":"exp";
+ const isAdd=(inMode==="addLiv");
+ if($("tExp"))$("tExp").classList.toggle("on",!isAdd);
+ if($("tAddLiv"))$("tAddLiv").classList.toggle("on",isAdd);
+ if($("fCat"))$("fCat").style.display=isAdd?"none":"block";
+ if($("catAcctRow"))$("catAcctRow").style.gridTemplateColumns=isAdd?"1fr":"1fr 1fr";
+ if($("catAdd"))$("catAdd").style.display=isAdd?"none":"grid";
+ if($("fFixLbl"))$("fFixLbl").style.display=isAdd?"none":"flex";
+ if(isAdd&&$("fixOpt")) $("fixOpt").style.display="none";
+ if($("fMemo")) $("fMemo").placeholder=isAdd?"내용 (예: 추가 생활비, 보너스, 차액)":"내용 (예: 지유 이유식, 마트 장보기)";
+ if($("add")){
+  $("add").classList.toggle("add-liv",isAdd);
+  if(!editId&&!editFixId) $("add").textContent=isAdd?"➕ 추가 생활비 저장":"저장";
+ }
+ if(!editId&&!editFixId&&$("inTitle")){
+  $("inTitle").textContent=isAdd?"💰 추가 생활비 입력":"➕ 생활비 지출 입력";
+ }
+}
+if($("tExp"))$("tExp").onclick=()=>{if(!editFixId)setInMode("exp")};
+if($("tAddLiv"))$("tAddLiv").onclick=()=>{if(!editFixId)setInMode("addLiv")};
+if($("btnQuickAddLiv"))$("btnQuickAddLiv").onclick=()=>{
+ if(hiddenCards.includes("inCard")) setCardHidden("inCard",false);
+ if(editId||editFixId) endEdit();
+ setInMode("addLiv");
+ $("inCard").classList.add("focus-ring");
+ $("inCard").scrollIntoView({behavior:"smooth",block:"center"});
+ setTimeout(()=>{$("fAmt").focus();$("fAmt").select()},180);
+};
 
 function fillCats(){
  const keep=$("fCat").value;
@@ -894,7 +959,7 @@ async function addCat(){
  catch(e){$("msg").textContent="항목 저장 실패: "+e.message}
 }
 function guess(){
- if(editId||editFixId)return;
+ if(editId||editFixId||inMode==="addLiv")return;
  const m=$("fMemo").value.toLowerCase();
  for(const c of ["영양제","식비","생활용품","생필품"]){
   if((KW[c==="생활용품"?"생필품":c]||[]).some(w=>m.includes(w))&&[...$("fCat").options].some(o=>o.value===c)){$("fCat").value=c;return}
@@ -925,7 +990,8 @@ async function syncEditedFixedRows(updated){
 }
 
 $("add").onclick=async()=>{
- const a=amt($("fAmt").value), memo=$("fMemo").value.trim()||"(메모 없음)";
+ const isAddLiv=(inMode==="addLiv"&&!editFixId);
+ const a=amt($("fAmt").value), memo=$("fMemo").value.trim()||(isAddLiv?"추가 생활비":"(메모 없음)");
  if(!a){$("msg").textContent="금액을 넣어 주세요";return}
  if(!col){$("msg").textContent="저장소에 연결되지 않았어요";return}
  $("add").disabled=true;
@@ -947,7 +1013,7 @@ $("add").onclick=async()=>{
    await saveFixed(fixList.map(x=>x.id===fid?updated:x));
    endEdit();$("msg").textContent="📌 고정 지출 내역을 수정했어요 ✓";$("add").disabled=false;return;
   }
-  if($("fFix").checked&&!editId){
+  if(!isAddLiv&&$("fFix").checked&&!editId){
    const day=Math.min(31,Math.max(1,+$("fDay").value||+$("fDate").value.slice(8)));
    const f={id:Date.now().toString(36),amount:-a,memo,cat:$("fCat").value,freq:$("fFreq").value,day,start:$("fDate").value};
    await saveFixed(fixList.concat([f]));
@@ -955,13 +1021,13 @@ $("add").onclick=async()=>{
   }
   const wasEdit=!!editId, id=editId||Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const old=wasEdit?rows.find(r=>r.id===id):null;
-  const fxTarget=(wasEdit&&old&&old.fixed&&$("fFix").checked)?fixList.find(x=>x.id===old.fixed):null;
+  const fxTarget=(!isAddLiv&&wasEdit&&old&&old.fixed&&$("fFix").checked)?fixList.find(x=>x.id===old.fixed):null;
   const selAcct=$("fAcct")?$("fAcct").value:"";
-  const rec={date:$("fDate").value,memo,amount:-a,cat:$("fCat").value,ts:old&&old.ts?old.ts:Date.now(),uts:Date.now()};
+  const rec={date:$("fDate").value,memo,amount:isAddLiv?a:-a,cat:isAddLiv?"생활비":$("fCat").value,ts:old&&old.ts?old.ts:Date.now(),uts:Date.now()};
   if(selAcct) rec.acct=selAcct;
   if(old&&old.fixed&&fxTarget) rec.fixed=old.fixed;
   await col.doc(id).set(rec);
-  let w=wasEdit?"수정했어요 (지현 가계부 자동연동) ✓":"생활비 지출을 저장했어요 (지현 가계부 자동연동) ✓";
+  let w=isAddLiv?(wasEdit?"💰 추가 생활비 내역을 수정했어요 (지현 가계부 자동연동) ✓":"💰 추가 생활비 +"+won(a)+"을 저장했어요 (지현 가계부 자동연동) ✓"):(wasEdit?"수정했어요 (지현 가계부 자동연동) ✓":"생활비 지출을 저장했어요 (지현 가계부 자동연동) ✓");
   if(fxTarget){
    const day=Math.min(31,Math.max(1,+$("fDay").value||+$("fDate").value.slice(8)));
    const updatedFx=Object.assign({},fxTarget,{amount:-a,memo,cat:rec.cat,freq:$("fFreq").value,day});
@@ -985,6 +1051,7 @@ function confirmDel(b,origTxt){
 function startFixEdit(fid){
  const f=fixList.find(x=>x.id===fid);if(!f)return;
  if(hiddenCards.includes("inCard")) setCardHidden("inCard",false);
+ setInMode("exp");
  editId=null;editFixId=fid;
  $("fDate").value=f.start||today();
  $("fAmt").value=String(Math.abs(f.amount));
@@ -1007,12 +1074,16 @@ function startEdit(id){
  const r=rows.find(x=>x.id===id);if(!r)return;
  if(hiddenCards.includes("inCard")) setCardHidden("inCard",false);
  editFixId=null;editId=id;
+ const isEx=isLivExtraRow(r);
+ setInMode(isEx?"addLiv":"exp");
  $("fDate").value=r.date;$("fAmt").value=String(Math.abs(r.amount));$("fMemo").value=r.memo==="(메모 없음)"?"":r.memo;
- const c=ALIAS[r.cat]||r.cat;
- if([...$("fCat").options].every(o=>o.value!==c)){const op=document.createElement("option");op.value=op.textContent=c;$("fCat").appendChild(op)}
- $("fCat").value=c;
+ if(!isEx){
+  const c=ALIAS[r.cat]||r.cat;
+  if([...$("fCat").options].every(o=>o.value!==c)){const op=document.createElement("option");op.value=op.textContent=c;$("fCat").appendChild(op)}
+  $("fCat").value=c;
+ }
  if($("fAcct"))$("fAcct").value=r.acct||"";
- const fx=r.fixed?fixList.find(x=>x.id===r.fixed):null;
+ const fx=(!isEx&&r.fixed)?fixList.find(x=>x.id===r.fixed):null;
  if(fx){
   $("fFix").checked=true;$("fFixTxt").textContent="📌 고정 설정도 함께 수정 (해제 시 이번 달만 수정)";
   $("fixOpt").style.display="grid";$("fFreq").value=fx.freq||"m";$("fDay").value=fx.day||+r.date.slice(8);
@@ -1020,7 +1091,7 @@ function startEdit(id){
  }else{
   $("fFix").checked=false;$("fFixTxt").textContent="📌 고정으로 반복 (자동 입력)";$("fixOpt").style.display="none";
  }
- $("inTitle").textContent="✏ 생활비 내역 수정 중";
+ $("inTitle").textContent=isEx?"✏ 추가 생활비 수정 중":"✏ 생활비 내역 수정 중";
  $("inCard").classList.add("focus-ring");
  $("add").textContent="수정 저장";$("cancel").style.display="block";
  renderFixed();render();
@@ -1029,6 +1100,7 @@ function startEdit(id){
 }
 function endEdit(){
  editId=null;editFixId=null;
+ setInMode("exp");
  $("inTitle").textContent="➕ 생활비 지출 입력";
  $("inCard").classList.remove("focus-ring");
  $("fAmt").value="";$("fMemo").value="";$("fDate").value=today();
@@ -1063,15 +1135,16 @@ function bindDel(root){
   }catch(e){$("msg").textContent="삭제 실패"}
  });
 }
-function renderList(){
+ function renderList(){
  const qRaw=($("qInput")?$("qInput").value:"").trim();
  const terms=qRaw?qRaw.toLowerCase().split(/\s+/).filter(Boolean):[];
  if($("qClear"))$("qClear").style.display=qRaw?"block":"none";
  const list=terms.length?curMonthRows.filter(r=>{
-  const cat=normCat(r.cat||""), alias=ALIAS[r.cat||""]||"", ds=r.date||"", md=ds.slice(5).replace("-","/");
+  const isEx=isLivExtraRow(r);
+  const cat=isEx?"추가 생활비":normCat(r.cat||""), alias=ALIAS[r.cat||""]||"", ds=r.date||"", md=ds.slice(5).replace("-","/");
   const koDay=(+ds.slice(5,7))+"월 "+(+ds.slice(8))+"일";
   const abs=Math.abs(r.amount||0), an=acctNameById(r.acct);
-  const hay=[r.memo||"",cat,alias,an,ds,md,koDay,String(abs),abs.toLocaleString("ko-KR"),r.fixed?"고정 반복":""].join(" ").toLowerCase();
+  const hay=[r.memo||"",cat,alias,an,ds,md,koDay,String(abs),abs.toLocaleString("ko-KR"),r.fixed?"고정 반복":"",isEx?"추가 생활비 입금 수입":""].join(" ").toLowerCase();
   const hayNs=hay.replace(/\s+/g,"");
   return terms.every(t=>hay.includes(t)||hayNs.includes(t.replace(/\s+/g,"")));
  }):curMonthRows;
@@ -1079,13 +1152,16 @@ function renderList(){
   if(!terms.length){
    $("qStat").textContent=curMonthRows.length?"총 "+curMonthRows.length+"건":"";
   }else{
-   const fExp=list.reduce((t,r)=>t+Math.abs(r.amount||0),0);
-   $("qStat").textContent="검색 "+list.length+"/"+curMonthRows.length+"건"+(list.length?" · 합계 "+won(fExp):"");
+   const fExp=list.filter(r=>!isLivExtraRow(r)).reduce((t,r)=>t+Math.abs(r.amount||0),0);
+   const fInc=list.filter(isLivExtraRow).reduce((t,r)=>t+Math.abs(r.amount||0),0);
+   const sumTxt=list.length?" · "+(fInc&&fExp?"+"+won(fInc)+" / -"+won(fExp):fInc?"+"+won(fInc):"-"+won(fExp)):"";
+   $("qStat").textContent="검색 "+list.length+"/"+curMonthRows.length+"건"+sumTxt;
   }
  }
  $("items").innerHTML=list.length?list.map(r=>{
-  const an=acctNameById(r.acct);
-  return "<div class='it"+(r.id===editId?" editing":"")+"'><div class='m' data-id='"+esc(r.id)+"'>"+(r.fixed?"📌 ":"")+hl(r.memo,terms)+(an?"<span class='badge-acct'>"+esc(an)+"</span>":"")+"<br><small>"+hl(r.date.slice(5).replace("-","/"),terms)+" · "+hl(normCat(r.cat),terms)+"</small></div><div class='a'>-"+Math.abs(r.amount).toLocaleString("ko-KR")+"원</div><button type='button' class='e' title='수정' data-id='"+esc(r.id)+"'>✏</button><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>";
+  const an=acctNameById(r.acct), isEx=isLivExtraRow(r), catTxt=isEx?"추가 생활비":normCat(r.cat);
+  const ico=isEx?"💰 ":(r.fixed?"📌 ":"");
+  return "<div class='it"+(r.id===editId?" editing":"")+"'><div class='m' data-id='"+esc(r.id)+"'>"+ico+hl(r.memo,terms)+(an?"<span class='badge-acct'>"+esc(an)+"</span>":"")+"<br><small>"+hl(r.date.slice(5).replace("-","/"),terms)+" · "+hl(catTxt,terms)+"</small></div><div class='a"+(isEx?" plus":"")+"'>"+(isEx?"+":"-")+Math.abs(r.amount).toLocaleString("ko-KR")+"원</div><button type='button' class='e' title='수정' data-id='"+esc(r.id)+"'>✏</button><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>";
  }).join(""):"<div style='color:var(--sub);grid-column:1/-1;padding:8px 0'>"+(curMonthRows.length?"«"+esc(qRaw)+"» 검색 결과가 없어요":"이번 달 지출 내역이 아직 없어요")+"</div>";
  $("items").querySelectorAll(".e").forEach(b=>b.onclick=()=>startEdit(b.dataset.id));
  $("items").querySelectorAll(".it .m").forEach(m=>{m.style.cursor="pointer";m.onclick=()=>startEdit(m.dataset.id)});
@@ -1188,19 +1264,28 @@ function render(){
  const mm=String(cur.getMonth()+1).padStart(2,"0"), key=cur.getFullYear()+"-"+mm;
  $("mlabel").textContent=String(cur.getFullYear()).slice(2)+"."+mm;
  const rs=rows.filter(r=>isLivRow(r)&&r.date&&r.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
- curMonthRows=rs.filter(r=>!isFixedRow(r));
+ const extraRs=rows.filter(r=>isLivExtraRow(r)&&r.date&&r.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
+ const visExpRs=rs.filter(r=>!isFixedRow(r));
+ curMonthRows=visExpRs.concat(extraRs).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const s={};
  rs.forEach(r=>{
   const c=normCat(r.cat);
   s[c]=(s[c]||0)+Math.abs(r.amount);
  });
- const budget=getEffectiveBudget(key), budgetMan=Math.round(budget/10000)+"만원";
- $("budgetHeadTxt").textContent="💧 이번 달 남은 생활비 (월 "+budgetMan+")";
+ const bp=getBudgetParts(key), budget=bp.total;
+ const fmtMan=v=>(v%10000===0?(v/10000)+"만원":won(v));
+ $("budgetHeadTxt").textContent=bp.extra>0?"💧 이번 달 남은 생활비 (기본 "+fmtMan(bp.base)+" + 추가 "+won(bp.extra)+")":"💧 이번 달 남은 생활비 (월 "+fmtMan(bp.base)+")";
  const spent=rs.reduce((t,r)=>t+Math.abs(r.amount),0);
  const left=budget-spent, pct=Math.min(100,budget>0?spent*100/budget:0);
  $("lLeft").innerHTML=left>=0?"남은 돈 "+won(left):"<span class='warn'>⚠ "+won(-left)+" 초과</span>";
  $("lBar").style.width=pct+"%";
  $("lBar").style.background=pct>=100?"var(--red)":pct>=80?"#f59e0b":"linear-gradient(90deg,var(--acc2),var(--acc))";
+ if($("bBase")) $("bBase").textContent=won(bp.base);
+ if($("bExtraRow")){
+  $("bExtraRow").style.display=bp.extra>0?"flex":"none";
+  if($("bExtraLbl")) $("bExtraLbl").textContent="➕ 추가 생활비 ("+bp.extraCount+"건)";
+  if($("bExtra")) $("bExtra").textContent="+"+won(bp.extra);
+ }
  $("bTotal").textContent=won(budget);
  $("bSpent").textContent=won(spent);
  $("bPct").textContent=Math.round(budget>0?spent*100/budget:0)+"%";
@@ -1217,24 +1302,28 @@ function render(){
  $("lRows").innerHTML=LIV.map((c,i)=>"<div class='row'><span>"+esc(c)+"</span><b>"+won(s[c]||0)+"</b>"+mvBtns(i)+"</div>").join("")+
   "<div class='row' style='border-top:1px solid var(--line);margin-top:4px;padding-top:6px'><b>총 사용 금액</b><b class='sky'>"+won(spent)+"</b></div>";
 
- const rec6=curMonthRows.slice(0,6);
+ const rec6=visExpRs.slice(0,6);
  $("expRows").innerHTML=rec6.length?rec6.map(r=>"<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+" <small style='color:var(--sub)'>"+r.date.slice(5).replace("-","/")+" · "+esc(normCat(r.cat))+"</small></span><b>"+won(Math.abs(r.amount))+"</b><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>").join(""):"<div style='color:var(--sub);font-size:13px'>이번 달 지출이 없어요</div>";
 
  {const y=cur.getFullYear(),mo=cur.getMonth(),nd=new Date(y,mo+1,0).getDate(),day={};
   const k=n=>key+"-"+String(n).padStart(2,"0"), sh=v=>v>=1e4?(Math.round(v/1e3)/10)+"만":v.toLocaleString("ko-KR");
-  rs.forEach(r=>{const o=day[r.date]=day[r.date]||{e:0,fe:0};if(r.fixed&&r.date>td)o.fe+=Math.abs(r.amount);else o.e+=Math.abs(r.amount)});
+  rs.forEach(r=>{const o=day[r.date]=day[r.date]||{i:0,e:0,fe:0};if(r.fixed&&r.date>td)o.fe+=Math.abs(r.amount);else o.e+=Math.abs(r.amount)});
+  extraRs.forEach(r=>{const o=day[r.date]=day[r.date]||{i:0,e:0,fe:0};o.i+=Math.abs(r.amount)});
   const have=new Set(rows.map(r=>r.id));
   fixList.forEach(f=>{if(!isLivFix(f))return;for(let n=1;n<=nd;n++){const ds=k(n);if(ds<=td||ds<f.start)continue;if(f.freq==="m"&&n!==Math.min(f.day,nd))continue;if(have.has("fx_"+f.id+"_"+ds))continue;
-   const o=day[ds]=day[ds]||{e:0,fe:0};o.fe+=Math.abs(f.amount)}});
+   const o=day[ds]=day[ds]||{i:0,e:0,fe:0};o.fe+=Math.abs(f.amount)}});
   let h="일월화수목금토".split("").map(w=>"<div class='h'>"+w+"</div>").join("")+"<div></div>".repeat(new Date(y,mo,1).getDay());
-  for(let n=1;n<=nd;n++){const ds=k(n),o=day[ds]||{};h+="<div class='d"+(ds===td?" t":"")+"' data-ds='"+ds+"' style='cursor:pointer'><div class='n'>"+n+"</div>"+(o.e?"<div class='m'>-"+sh(o.e)+"</div>":"")+(o.fe?"<div class='m f'>-"+sh(o.fe)+"</div>":"")+"</div>"}
+  for(let n=1;n<=nd;n++){const ds=k(n),o=day[ds]||{};h+="<div class='d"+(ds===td?" t":"")+"' data-ds='"+ds+"' style='cursor:pointer'><div class='n'>"+n+"</div>"+(o.i?"<div class='plus' style='font-weight:700'>+"+sh(o.i)+"</div>":"")+(o.e?"<div class='m'>-"+sh(o.e)+"</div>":"")+(o.fe?"<div class='m f'>-"+sh(o.fe)+"</div>":"")+"</div>"}
   $("cal").innerHTML=h;
   const det=ds=>{
-   const l=rs.filter(r=>r.date===ds), fx=fixList.filter(f=>isLivFix(f)&&ds>td&&ds>=f.start&&(f.freq==="d"||+ds.slice(8)===Math.min(f.day,nd))&&!have.has("fx_"+f.id+"_"+ds));
+   const l=rs.filter(r=>r.date===ds), exL=extraRs.filter(r=>r.date===ds), fx=fixList.filter(f=>isLivFix(f)&&ds>td&&ds>=f.start&&(f.freq==="d"||+ds.slice(8)===Math.min(f.day,nd))&&!have.has("fx_"+f.id+"_"+ds));
    const dayTot=l.reduce((t,r)=>t+Math.abs(r.amount),0);
-   const li=l.map(r=>"<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+" <small style='color:var(--sub)'>"+esc(normCat(r.cat))+"</small></span><b>-"+won(Math.abs(r.amount))+"</b></div>").join("")
+   const dayExTot=exL.reduce((t,r)=>t+Math.abs(r.amount),0);
+   const li=exL.map(r=>"<div class='row'><span>💰 "+esc(r.memo)+" <small style='color:var(--sub)'>추가 생활비</small></span><b class='plus'>+"+won(Math.abs(r.amount))+"</b></div>").join("")
+    +l.map(r=>"<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+" <small style='color:var(--sub)'>"+esc(normCat(r.cat))+"</small></span><b>-"+won(Math.abs(r.amount))+"</b></div>").join("")
     +fx.map(f=>"<div class='row' style='opacity:.55'><span>📌 "+esc(f.memo)+" <small>예정 · "+esc(f.cat)+"</small></span><b>-"+won(Math.abs(f.amount))+"</b></div>").join("");
-   $("calDet").innerHTML="<div style='border-top:1px solid var(--line);padding-top:6px'><div class='row'><b>"+(+ds.slice(5,7))+"월 "+(+ds.slice(8))+"일 지출</b>"+(dayTot?"<b class='sky'>총 "+won(dayTot)+"</b>":"")+"</div>"+(li||"<div style='color:var(--sub);font-size:13px'>이 날은 지출이 없어요</div>")+"</div>";
+   const sumBadge=(dayExTot?"<b class='plus'>+"+won(dayExTot)+"</b> ":"")+(dayTot?"<b class='sky'>-"+won(dayTot)+"</b>":"");
+   $("calDet").innerHTML="<div style='border-top:1px solid var(--line);padding-top:6px'><div class='row'><b>"+(+ds.slice(5,7))+"월 "+(+ds.slice(8))+"일 내역</b><span>"+sumBadge+"</span></div>"+(li||"<div style='color:var(--sub);font-size:13px'>이 날은 내역이 없어요</div>")+"</div>";
    window._calSel=ds;
   };
   document.querySelectorAll("#cal .d").forEach(c=>c.onclick=()=>det(c.dataset.ds));
@@ -1251,7 +1340,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261207_liv_v18";
+const APP_VER="20261214_liv_v19";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
