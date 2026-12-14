@@ -22,7 +22,8 @@ main{max-width:560px;margin:0 auto;padding:14px}
 h1{font-size:20px;margin:4px 0 12px;display:flex;justify-content:space-between;align-items:center}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 2px 10px rgba(2,132,199,.04)}
 .card.focus-ring{border-color:var(--acc);box-shadow:0 0 0 3px rgba(2,132,199,.2)}
-.card h2{font-size:14px;color:var(--sub);margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.card h2{font-size:14px;color:var(--sub);margin:0 0 8px;font-weight:600;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;row-gap:6px}
+.card h2>span:first-child{min-width:140px;word-break:keep-all}
 .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
 .bar{height:11px;background:var(--line);border-radius:999px;overflow:hidden;margin:10px 0}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc));border-radius:999px;transition:width .25s}
@@ -75,6 +76,7 @@ input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2
  input,select{font-size:16px}
  h1{font-size:18px;gap:6px;flex-wrap:wrap}
  .big{font-size:24px}
+ #budgetCard h2 #budgetHeadTxt{flex:1 1 100%;word-break:keep-all}
 }
 @media(min-width:1000px){.qbox{flex:1 1 260px;max-width:420px}#qInput{font-size:14px;padding:8px 34px 8px 12px}}
 mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
@@ -1322,10 +1324,7 @@ function render(){
   $("dailyHint").innerHTML="";
  }
 
- $("lRows").innerHTML=LIV.map((c,i)=>"<div class='row'><span>"+esc(c)+"</span><b>"+won(s[c]||0)+"</b>"+mvBtns(i)+"</div>").join("")+
-  "<div class='row' style='border-top:1px solid var(--line);margin-top:4px;padding-top:6px'><span>체크카드 지출 소계 (생활비 통장)</span><b class='warn'>"+won(varSpent)+"</b></div>"+
-  "<div class='row'><span>📌 고정 생활비 (내 통장 별도)</span><b>"+won(fixSpent)+"</b></div>"+
-  "<div class='row' style='border-top:1px dashed var(--line);margin-top:3px;padding-top:5px'><b>🏠 이번 달 총 생활비</b><b class='sky'>"+won(grandSpent)+"</b></div>";
+ $("lRows").innerHTML=LIV.map((c,i)=>"<div class='row'><span>"+esc(c)+"</span><b>"+won(s[c]||0)+"</b>"+mvBtns(i)+"</div>").join("");
 
  const rec6=visExpRs.slice(0,6);
  $("expRows").innerHTML=rec6.length?rec6.map(r=>"<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+" <small style='color:var(--sub)'>"+r.date.slice(5).replace("-","/")+" · "+esc(normCat(r.cat))+"</small></span><b>"+won(Math.abs(r.amount))+"</b><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>").join(""):"<div style='color:var(--sub);font-size:13px'>이번 달 지출이 없어요</div>";
@@ -1365,7 +1364,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261214_liv_v20";
+const APP_VER="20261214_liv_v21";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
