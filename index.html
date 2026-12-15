@@ -190,8 +190,9 @@ mark.hl{background:#bae6fd;color:#0c4a6e;padding:0 2px;border-radius:3px}
   <div class="row" id="bExtraRow" style="display:none"><span style="color:var(--sub)" id="bExtraLbl">➕ 추가 생활비</span><b class="plus" id="bExtra">0원</b></div>
   <div class="row"><span style="color:var(--sub)">이번 달 총 생활비 예산</span><b id="bTotal">1,000,000원</b></div>
   <div class="row"><span style="color:var(--sub)">체크카드 지출 · 생활비 통장 (<span id="bPct">0%</span>)</span><b class="warn" id="bSpent">0원</b></div>
+  <div class="row" id="bPersRow" style="display:none"><span style="color:var(--sub)">💳 내 통장 지출 (토스·카카오 · 예산 별도)</span><b id="bPersSpent">0원</b></div>
   <div class="row" id="bFixRow"><span style="color:var(--sub)">📌 고정 생활비 (내 통장 · 예산 별도)</span><b id="bFixSpent">0원</b></div>
-  <div class="row" id="bGrandRow" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:6px"><span><b>🏠 이번 달 총 생활비 (변동 + 고정)</b></span><b class="sky" id="bGrandSpent">0원</b></div>
+  <div class="row" id="bGrandRow" style="border-top:1px dashed var(--line);margin-top:4px;padding-top:6px"><span><b>🏠 이번 달 총 생활비 (통장 합산)</b></span><b class="sky" id="bGrandSpent">0원</b></div>
   <div id="budgetEditBox" class="edit-box" style="display:none">
     <input id="inBudget" inputmode="decimal" placeholder="월 기본 생활비 예산 (예: 100만)">
     <button type="button" class="go" id="btnSaveBudget">저장</button>
@@ -286,6 +287,13 @@ const isLivRow=r=>r&&Number(r.amount)<0&&!SEP.includes(ALIAS[r.cat]||r.cat);
 const isLivFix=f=>f&&Number(f.amount)<0&&!SEP.includes(ALIAS[f.cat]||f.cat);
 const isFixedRow=r=>Boolean(r&&(r.fixed||String(r.id||"").startsWith("fx_")));
 const isLivExtraRow=r=>Boolean(r&&Number(r.amount)>0&&r.cat==="생활비"&&!isFixedRow(r));
+function isPersonalAcctRow(r){
+ const id=String((r&&r.acct)||"").trim();
+ if(!id) return false;
+ const a=acctList.find(x=>x.id===id);
+ const nm=a?String(a.name||""):"";
+ return !nm.includes("생활비");
+}
 let rows=[], col=null, editId=null, editFixId=null, inMode="exp", cur=new Date(); cur.setDate(1);
 const today=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 $("fDate").value=today();
@@ -644,7 +652,7 @@ function parseSignedAmt(s){
 function fillAcctSelect(){
  const sel=$("fAcct"); if(!sel)return;
  const keep=sel.value;
- sel.innerHTML="<option value=''>통장 미지정</option>"+acctList.map(a=>"<option value='"+esc(a.id)+"'>"+esc((a.icon||"🏦")+" "+a.name)+"</option>").join("");
+ sel.innerHTML="<option value=''>생활비 통장 (체크카드 · 예산 차감)</option>"+acctList.map(a=>"<option value='"+esc(a.id)+"'>"+esc((a.icon||"🏦")+" "+a.name+(String(a.name||"").includes("생활비")?"":" (예산 별도)"))+"</option>").join("");
  if([...sel.options].some(o=>o.value===keep)) sel.value=keep;
 }
 function acctNameById(id){
@@ -1245,7 +1253,7 @@ function renderMonthlyCumulative(curKey){
   if(ds.length<7) return;
   const ym=ds.slice(0,7);
   if(ym<CUM_START_YM||ym>tdYm) return;
-  if(isLivRow(r)&&!isFixedRow(r)){
+  if(isLivRow(r)&&!isFixedRow(r)&&!isPersonalAcctRow(r)){
    ymSet.add(ym);
    spentByYm[ym]=(spentByYm[ym]||0)+Math.abs(r.amount||0);
   }else if(r.amount>0&&r.cat==="생활비"){
@@ -1286,19 +1294,22 @@ function render(){
  const rs=rows.filter(r=>isLivRow(r)&&r.date&&r.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const extraRs=rows.filter(r=>isLivExtraRow(r)&&r.date&&r.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const visExpRs=rs.filter(r=>!isFixedRow(r));
+ const livBankRs=visExpRs.filter(r=>!isPersonalAcctRow(r));
+ const persExpRs=visExpRs.filter(r=>isPersonalAcctRow(r));
  const fixExpRs=rs.filter(r=>isFixedRow(r));
  curMonthRows=visExpRs.concat(extraRs).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const s={};
- visExpRs.forEach(r=>{
+ livBankRs.forEach(r=>{
   const c=normCat(r.cat);
   s[c]=(s[c]||0)+Math.abs(r.amount);
  });
  const bp=getBudgetParts(key), budget=bp.total;
  const fmtMan=v=>(v%10000===0?(v/10000)+"만원":won(v));
  $("budgetHeadTxt").textContent=bp.extra>0?"💧 이번 달 남은 생활비 (기본 "+fmtMan(bp.base)+" + 추가 "+won(bp.extra)+")":"💧 이번 달 남은 생활비 (월 "+fmtMan(bp.base)+")";
- const varSpent=visExpRs.reduce((t,r)=>t+Math.abs(r.amount),0);
+ const varSpent=livBankRs.reduce((t,r)=>t+Math.abs(r.amount),0);
+ const persSpent=persExpRs.reduce((t,r)=>t+Math.abs(r.amount),0);
  const fixSpent=fixExpRs.reduce((t,r)=>t+Math.abs(r.amount),0);
- const grandSpent=varSpent+fixSpent;
+ const grandSpent=varSpent+persSpent+fixSpent;
  const left=budget-varSpent, pct=Math.min(100,budget>0?varSpent*100/budget:0);
  $("lLeft").innerHTML=left>=0?"남은 돈 "+won(left):"<span class='warn'>⚠ "+won(-left)+" 초과</span>";
  $("lBar").style.width=pct+"%";
@@ -1312,6 +1323,10 @@ function render(){
  $("bTotal").textContent=won(budget);
  $("bSpent").textContent=won(varSpent);
  $("bPct").textContent=Math.round(budget>0?varSpent*100/budget:0)+"%";
+ if($("bPersRow")){
+  $("bPersRow").style.display=persSpent>0?"flex":"none";
+  if($("bPersSpent")) $("bPersSpent").textContent=won(persSpent);
+ }
  if($("bFixSpent")) $("bFixSpent").textContent=won(fixSpent);
  if($("bGrandSpent")) $("bGrandSpent").textContent=won(grandSpent);
 
@@ -1327,7 +1342,7 @@ function render(){
  $("lRows").innerHTML=LIV.map((c,i)=>"<div class='row'><span>"+esc(c)+"</span><b>"+won(s[c]||0)+"</b>"+mvBtns(i)+"</div>").join("");
 
  const rec6=visExpRs.slice(0,6);
- $("expRows").innerHTML=rec6.length?rec6.map(r=>"<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+" <small style='color:var(--sub)'>"+r.date.slice(5).replace("-","/")+" · "+esc(normCat(r.cat))+"</small></span><b>"+won(Math.abs(r.amount))+"</b><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>").join(""):"<div style='color:var(--sub);font-size:13px'>이번 달 지출이 없어요</div>";
+ $("expRows").innerHTML=rec6.length?rec6.map(r=>{const an=acctNameById(r.acct);return "<div class='row'><span>"+(r.fixed?"📌 ":"")+esc(r.memo)+(an?"<span class='badge-acct'>"+esc(an)+"</span>":"")+" <small style='color:var(--sub)'>"+r.date.slice(5).replace("-","/")+" · "+esc(normCat(r.cat))+"</small></span><b>"+won(Math.abs(r.amount))+"</b><button type='button' class='x' title='삭제' data-id='"+esc(r.id)+"'>✕</button></div>"}).join(""):"<div style='color:var(--sub);font-size:13px'>이번 달 지출이 없어요</div>";
 
  {const y=cur.getFullYear(),mo=cur.getMonth(),nd=new Date(y,mo+1,0).getDate(),day={};
   const k=n=>key+"-"+String(n).padStart(2,"0"), sh=v=>v>=1e4?(Math.round(v/1e3)/10)+"만":v.toLocaleString("ko-KR");
@@ -1364,7 +1379,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261214_liv_v21";
+const APP_VER="20261216_liv_v22";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
