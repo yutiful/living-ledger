@@ -40,18 +40,23 @@ input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2
 .it{display:flex;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
 .it .m{flex:1;min-width:0}.it .m small{color:var(--sub)}.it .a{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .it .x,.it .e,.row .x{width:auto;padding:5px 9px;border:0;color:var(--sub);background:none;cursor:pointer}
-.fx-act{display:inline-flex;gap:4px;margin-left:6px;flex-shrink:0}
+.fx-act{display:inline-flex;gap:3px;margin-left:auto;flex-shrink:0}
 .fx-act button,.sky-btn{width:auto;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);cursor:pointer;font-size:12.5px;font-weight:600;white-space:nowrap}
+.fx-act button{padding:2px 6px;font-size:11.5px;line-height:1.25}
 .fx-act button:hover,.sky-btn:hover{border-color:var(--acc);color:var(--acc)}
 .fx-act button.armed,.sky-btn.armed{background:var(--red);border-color:var(--red);color:#fff}
-.fx-row{border-radius:8px;transition:background .2s}
-.fx-row .fx-drag{flex:0 0 auto!important;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;padding:2px 5px;border-radius:6px;color:var(--sub);font-size:15px;line-height:1}
+.fx-row{flex-direction:column;align-items:stretch;padding:5px 2px;gap:2px;border-top:1px solid var(--line);border-radius:6px;line-height:1.3;transition:background .2s}
+.fx-row:first-child{border-top:0}
+.fx-top,.fx-bot{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%}
+.fx-bot{padding-left:22px}
+.fx-meta{flex:1;min-width:0;font-size:12px;color:var(--sub);display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.fx-row .fx-drag{flex:0 0 auto!important;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;padding:1px 4px;border-radius:6px;color:var(--sub);font-size:14px;line-height:1}
 .fx-row .fx-drag:hover{color:var(--acc);background:var(--soft)}
 .fx-row .fx-drag:active{cursor:grabbing;background:var(--soft);color:var(--acc)}
-.fx-row .fxm{flex:1;min-width:0}
+.fx-row .fxm{flex:1;min-width:0;font-weight:500;word-break:keep-all}
 .fx-row.fx-dragging{opacity:.68;background:var(--soft);outline:1.5px dashed var(--acc)}
 .fx-row.fx-moved{background:var(--soft)}
-.fx-act button.fxu,.fx-act button.fxdn{padding:3px 6px;font-size:11.5px;color:var(--sub)}
+.fx-act button.fxu,.fx-act button.fxdn{padding:2px 5px;font-size:11px;color:var(--sub)}
 .fx-act button.fxu:disabled,.fx-act button.fxdn:disabled{opacity:.3;cursor:default}
 .it.editing{background:rgba(2,132,199,.1);border-radius:8px}
 .mv{display:inline-flex;margin-left:6px}.mv button{width:auto;padding:0 7px;border:0;background:none;color:var(--sub);cursor:pointer;font-size:13px}
@@ -62,7 +67,7 @@ input:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 2
 #gSync:disabled{opacity:.5}
 .budget-card{border-top:4px solid var(--acc);background:linear-gradient(180deg,var(--soft),transparent 62%),var(--card)}
 .daily-pill{display:inline-block;margin-top:4px;padding:4px 10px;border-radius:999px;background:var(--soft);color:var(--acc);font-size:12.5px;font-weight:600}
-.badge-acct{display:inline-block;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--soft);color:var(--acc);font-weight:600;margin-left:4px}
+.badge-acct{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:999px;background:var(--soft);color:var(--acc);font-weight:600;margin-left:3px;line-height:1.45}
 .sync-pill{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--acc);font-weight:600;margin-left:4px;vertical-align:1px}
 .edit-box{display:flex;gap:6px;margin-top:8px;padding:8px;background:var(--soft);border-radius:10px;align-items:center}
 .edit-box input{padding:8px 10px;font-size:15px}
@@ -822,10 +827,15 @@ async function saveFixed(nextLivFixed){
  await syncFixed();
 }
 const fRow=(f,idx,total)=>{const an=acctNameById(f.acct), curYm=today().slice(0,7), fut=(an&&f.acctFrom&&f.acctFrom>curYm)?(" ("+f.acctFrom.slice(2).replace("-",".")+"부터)"):"";return "<div class='row fx-row"+(f.id===editFixId?" editing":"")+"' data-fid='"+esc(f.id)+"'>"+
- "<span class='fx-drag' data-id='"+esc(f.id)+"' title='길게 누르거나 드래그하여 순서 변경'>⠿</span>"+
- "<span class='fxm' data-id='"+esc(f.id)+"' style='cursor:pointer' title='클릭하여 고정 지출 수정'>"+esc(f.memo)+(an?"<span class='badge-acct'>"+esc(an+fut)+"</span>":"")+" <small style='color:var(--sub)'>"+esc(f.cat)+" · "+(f.freq==="d"?"매일":"매달 "+f.day+"일")+"</small></span>"+
- "<b>"+won(Math.abs(f.amount))+"</b>"+
- "<span class='fx-act'><button type='button' class='fxu' data-id='"+esc(f.id)+"' title='위로 이동'"+(idx===0?" disabled":"")+">▲</button><button type='button' class='fxdn' data-id='"+esc(f.id)+"' title='아래로 이동'"+(idx===total-1?" disabled":"")+">▼</button><button type='button' class='fxe' data-id='"+esc(f.id)+"'>수정</button><button type='button' class='fxd' data-id='"+esc(f.id)+"'>삭제</button></span>"+
+ "<div class='fx-top'>"+
+  "<span class='fx-drag' data-id='"+esc(f.id)+"' title='길게 누르거나 드래그하여 순서 변경'>⠿</span>"+
+  "<span class='fxm' data-id='"+esc(f.id)+"' style='cursor:pointer' title='클릭하여 고정 지출 수정'>"+esc(f.memo)+"</span>"+
+  "<b>"+won(Math.abs(f.amount))+"</b>"+
+ "</div>"+
+ "<div class='fx-bot'>"+
+  "<span class='fx-meta'><span>"+esc(f.cat)+" · "+(f.freq==="d"?"매일":"매달 "+f.day+"일")+"</span>"+(an?"<span class='badge-acct'>"+esc(an+fut)+"</span>":"")+"</span>"+
+  "<span class='fx-act'><button type='button' class='fxu' data-id='"+esc(f.id)+"' title='위로 이동'"+(idx===0?" disabled":"")+">▲</button><button type='button' class='fxdn' data-id='"+esc(f.id)+"' title='아래로 이동'"+(idx===total-1?" disabled":"")+">▼</button><button type='button' class='fxe' data-id='"+esc(f.id)+"'>수정</button><button type='button' class='fxd' data-id='"+esc(f.id)+"'>삭제</button></span>"+
+ "</div>"+
 "</div>"};
 function renderFixed(){
  if(_draggingFixed) return;
@@ -1432,7 +1442,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261216_liv_v24";
+const APP_VER="20261216_liv_v25";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
