@@ -793,7 +793,9 @@ async function syncFixed(){
     if(f.freq==="m"&&d.getDate()!==Math.min(f.day,last))continue;
     const ds=ymd(d), id="fx_"+f.id+"_"+ds;
     if(have.has(id)||skipped.has(id))continue;
-    await col.doc(id).set({date:ds,memo:f.memo,amount:-Math.abs(f.amount),cat:f.cat,ts:Date.now(),uts:Date.now(),fixed:f.id});have.add(id);n++;
+    const fxRec={date:ds,memo:f.memo,amount:-Math.abs(f.amount),cat:f.cat,ts:Date.now(),uts:Date.now(),fixed:f.id};
+    if(f.acct) fxRec.acct=f.acct;
+    await col.doc(id).set(fxRec);have.add(id);n++;
    }
   }
   if(n)$("msg").textContent="📌 고정 지출 "+n+"건을 이번 달 내역에 자동 반영했어요 ✓";
@@ -810,12 +812,12 @@ async function saveFixed(nextLivFixed){
  await setCol.doc("fixed").set({list:allFixList,uts:Date.now()});
  await syncFixed();
 }
-const fRow=(f,idx,total)=>"<div class='row fx-row"+(f.id===editFixId?" editing":"")+"' data-fid='"+esc(f.id)+"'>"+
+const fRow=(f,idx,total)=>{const an=acctNameById(f.acct);return "<div class='row fx-row"+(f.id===editFixId?" editing":"")+"' data-fid='"+esc(f.id)+"'>"+
  "<span class='fx-drag' data-id='"+esc(f.id)+"' title='길게 누르거나 드래그하여 순서 변경'>⠿</span>"+
- "<span class='fxm' data-id='"+esc(f.id)+"' style='cursor:pointer' title='클릭하여 고정 지출 수정'>"+esc(f.memo)+" <small style='color:var(--sub)'>"+esc(f.cat)+" · "+(f.freq==="d"?"매일":"매달 "+f.day+"일")+"</small></span>"+
+ "<span class='fxm' data-id='"+esc(f.id)+"' style='cursor:pointer' title='클릭하여 고정 지출 수정'>"+esc(f.memo)+(an?"<span class='badge-acct'>"+esc(an)+"</span>":"")+" <small style='color:var(--sub)'>"+esc(f.cat)+" · "+(f.freq==="d"?"매일":"매달 "+f.day+"일")+"</small></span>"+
  "<b>"+won(Math.abs(f.amount))+"</b>"+
  "<span class='fx-act'><button type='button' class='fxu' data-id='"+esc(f.id)+"' title='위로 이동'"+(idx===0?" disabled":"")+">▲</button><button type='button' class='fxdn' data-id='"+esc(f.id)+"' title='아래로 이동'"+(idx===total-1?" disabled":"")+">▼</button><button type='button' class='fxe' data-id='"+esc(f.id)+"'>수정</button><button type='button' class='fxd' data-id='"+esc(f.id)+"'>삭제</button></span>"+
-"</div>";
+"</div>"};
 function renderFixed(){
  if(_draggingFixed) return;
  const per=f=>f.freq==="d"?Math.abs(f.amount)*30:Math.abs(f.amount);
@@ -1009,10 +1011,10 @@ async function syncEditedFixedRows(updated){
   if(updated.freq==="m"){
    const targetDs=rYm+"-"+String(Math.min(updated.day,lastD)).padStart(2,"0");
    if(r.date!==targetDs||targetDs<minDs||targetDs>maxDs) await col.doc(r.id).delete();
-   else await col.doc(r.id).set({date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id});
+   else{const nr={date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id};if(updated.acct)nr.acct=updated.acct;await col.doc(r.id).set(nr)}
   }else{
    if(r.date<minDs||r.date>maxDs) await col.doc(r.id).delete();
-   else await col.doc(r.id).set({date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id});
+   else{const nr={date:r.date,memo:updated.memo,amount:updated.amount,cat:updated.cat,ts:r.ts||Date.now(),uts:Date.now(),fixed:updated.id};if(updated.acct)nr.acct=updated.acct;await col.doc(r.id).set(nr)}
   }
  }
 }
@@ -1036,14 +1038,18 @@ $("add").onclick=async()=>{
    const oldFx=fixList.find(x=>x.id===fid);
    const day=Math.min(31,Math.max(1,+$("fDay").value||+$("fDate").value.slice(8)));
    const startVal=$("fDate").value||(oldFx&&oldFx.start)||today();
+   const selAcct=$("fAcct")?$("fAcct").value:"";
    const updated={id:fid,amount:-a,memo,cat:$("fCat").value,freq:$("fFreq").value,day,start:startVal};
+   if(selAcct) updated.acct=selAcct;
    await syncEditedFixedRows(updated);
    await saveFixed(fixList.map(x=>x.id===fid?updated:x));
    endEdit();$("msg").textContent="📌 고정 지출 내역을 수정했어요 ✓";$("add").disabled=false;return;
   }
   if(!isAddLiv&&$("fFix").checked&&!editId){
    const day=Math.min(31,Math.max(1,+$("fDay").value||+$("fDate").value.slice(8)));
+   const selAcct=$("fAcct")?$("fAcct").value:"";
    const f={id:Date.now().toString(36),amount:-a,memo,cat:$("fCat").value,freq:$("fFreq").value,day,start:$("fDate").value};
+   if(selAcct) f.acct=selAcct;
    await saveFixed(fixList.concat([f]));
    endEdit();$("msg").textContent="📌 고정 지출로 등록했어요 ✓";$("add").disabled=false;return;
   }
@@ -1059,6 +1065,7 @@ $("add").onclick=async()=>{
   if(fxTarget){
    const day=Math.min(31,Math.max(1,+$("fDay").value||+$("fDate").value.slice(8)));
    const updatedFx=Object.assign({},fxTarget,{amount:-a,memo,cat:rec.cat,freq:$("fFreq").value,day});
+   if(selAcct) updatedFx.acct=selAcct; else delete updatedFx.acct;
    await syncEditedFixedRows(updatedFx);
    await saveFixed(fixList.map(x=>x.id===updatedFx.id?updatedFx:x));
    w="📌 고정 지출과 이번 달 기록을 함께 수정했어요 ✓";
@@ -1087,7 +1094,7 @@ function startFixEdit(fid){
  const c=ALIAS[f.cat]||f.cat;
  if([...$("fCat").options].every(o=>o.value!==c)){const op=document.createElement("option");op.value=op.textContent=c;$("fCat").appendChild(op)}
  $("fCat").value=c;
- if($("fAcct"))$("fAcct").value="";
+ if($("fAcct"))$("fAcct").value=f.acct||"";
  $("fFix").checked=true;$("fFixTxt").textContent="📌 고정으로 반복 (체크 해제 후 저장하면 고정 삭제)";
  $("fixOpt").style.display="grid";$("fFreq").value=f.freq||"m";$("fDay").value=f.day||+$("fDate").value.slice(8);
  $("fDay").style.display=($("fFreq").value==="m"?"block":"none");
@@ -1297,7 +1304,9 @@ function render(){
  const livBankRs=visExpRs.filter(r=>!isPersonalAcctRow(r));
  const persExpRs=visExpRs.filter(r=>isPersonalAcctRow(r));
  const fixExpRs=rs.filter(r=>isFixedRow(r));
- curMonthRows=visExpRs.concat(extraRs).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
+ const td=today();
+ const dueFixRs=fixExpRs.filter(r=>!r.date||r.date<=td);
+ curMonthRows=visExpRs.concat(dueFixRs).concat(extraRs).sort((a,b)=>b.date.localeCompare(a.date)||b.ts-a.ts);
  const s={};
  livBankRs.forEach(r=>{
   const c=normCat(r.cat);
@@ -1330,7 +1339,6 @@ function render(){
  if($("bFixSpent")) $("bFixSpent").textContent=won(fixSpent);
  if($("bGrandSpent")) $("bGrandSpent").textContent=won(grandSpent);
 
- const td=today();
  if(td.startsWith(key)&&left>0){
   const lastD=new Date(cur.getFullYear(),cur.getMonth()+1,0).getDate();
   const remDays=Math.max(1,lastD-(+td.slice(8))+1);
@@ -1379,7 +1387,7 @@ $("qInput").onkeydown=e=>{if(e.key==="Escape"&&$("qInput").value){$("qInput").va
 $("qClear").onclick=()=>{$("qInput").value="";renderList();$("qInput").focus()};
 render();
 
-const APP_VER="20261216_liv_v22";
+const APP_VER="20261216_liv_v23";
 /* ---- 항목 칸(카드) 자유 이동 및 숨김/복원 (▲ / ▼ / 숨김 + 드래그 ⠿ + PC·모바일 동기화) ---- */
 let layoutDoc={}, _draggingCard=false, hiddenCards=[];
 const CARD_LS_KEY="agy_liv_card_order_v1";
